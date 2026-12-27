@@ -144,6 +144,7 @@ function vCharacters() {
 const helpRow = c => `<div class="row" style="margin-top:12px"><button class="alt" data-act="help" ${S.keys.claude ? '' : 'disabled'}>Scrivilo con Claude</button>${c.before ? '<button class="text" data-act="undoPrompt">Rimetti il testo di prima</button>' : ''}</div>`;
 const keyNote = k => S.keys[k] ? '' : `<p class="note">${{ higgsfield: 'Per generare immagini e video manca la chiave di Higgsfield.', elevenlabs: 'Per le voci manca la chiave di ElevenLabs.', claude: 'Per scrivere e rivedere i prompt manca la chiave di Claude.' }[k]} Trovi i passaggi in <a href="#impostazioni">Conti</a>.</p>`;
 
+const nextView = id => VIEWS.find(([k]) => !D('character', id).views?.[k] && !jobsOf('character', id, k).some(j => running(j) || j.results.length));
 function vCharacter(id) {
   const c = D('character', id); if (!c) return go('#personaggi');
   const prop = jobsOf('character', id, 'proposta'), mode = c.mode || 'guidato', views = c.views || {}, done = VIEWS.filter(v => views[v[0]]).length;
@@ -161,12 +162,14 @@ function vCharacter(id) {
   <section id="s-volto"><header><h2>Scegli il volto</h2></header>
     <p class="soft small">Genera qualche proposta e cerchia quella giusta: diventa la base di tutte le altre immagini.</p>
     <div class="film">${prop.map(j => jobShot(j, c.face, 'face')).join('') || '<div class="shot"><span class="ph"><span class="fill">Qui arrivano le proposte</span></span></div>'}</div>
-    <button class="go" data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button> <button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button>
+    <div class="row"><button class="go" data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button> <button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button></div>
   </section>
   <section id="s-viste" class="${c.face ? '' : 'off'}"><header><h2>Angolazioni</h2><span class="soft small">${done} di ${VIEWS.length} approvate</span></header>
     <p class="soft small">Più viste approvi, più il personaggio resta uguale nei video. Le prime quattro sono le più utili.</p>
     <div class="film">${VIEWS.map(([k, t]) => { const l = jobsOf('character', id, k), last = l[0]; return views[k] ? shot('view', k, media(views[k]), t, 'Approvata', true) : last ? (running(last) ? jobShot(last) : shot('view', k, last.status === 'failed' ? '<span class="fill">Non riuscita</span>' : media(last.results[0]), t, 'Da approvare')) : shot('view', k, '<span class="fill">Da creare</span>', t, '', false, 'new'); }).join('')}</div>
-    <button data-act="allViews" ${c.face && VIEWS.some(([k]) => !views[k] && !jobsOf('character', id, k).length) ? '' : 'disabled'}>Crea quelle mancanti</button>
+    <div class="row"><button data-act="allViews" ${c.face && VIEWS.some(([k]) => !views[k] && !jobsOf('character', id, k).length) ? '' : 'disabled'}>Crea quelle mancanti</button>
+    ${nextView(id) ? `<button class="alt" data-act="gpt" data-arg="${nextView(id)[0]}" ${c.face ? '' : 'disabled'}>Con ChatGPT: ${nextView(id)[1].toLowerCase()}</button>` : ''}</div>
+    <p class="soft small" style="margin-top:12px">Con ChatGPT le fai una alla volta: riportata la prima, il pulsante passa alla successiva. Per farne una precisa o rifarla, toccala.</p>
   </section>
   <section id="s-voce"><header><h2>Voce</h2></header>${keyNote('elevenlabs')}
     <p>${c.voice ? `Voce abbinata: <b>${esc(c.voice.name)}</b>` : 'Nessuna voce abbinata.'}</p>
@@ -403,7 +406,7 @@ const A = {
     const refs = job.refs, prompt = `Crea un'immagine in formato ${job.aspect}${refs.length ? `, usando le ${refs.length === 1 ? 'foto allegata' : refs.length + ' foto allegate, nell\'ordine in cui le ricevi'} come riferimento` : ''}.\n\n${job.prompt}`.replace('usando le foto allegata', 'usando la foto allegata');
     const g = G = { slot, kind, id, prompt, refs, files: null };
     const n = refs.length, step = (k, t, b) => `<div class="note"><b>${k}. ${t}</b><div class="row" style="margin-top:10px">${b}</div></div>`; let k = 0;
-    open(`<h2>Crea con ChatGPT</h2><p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
+    open(`<h2>Crea con ChatGPT</h2>${kind === 'character' && slot !== 'proposta' ? `<p style="margin-top:8px"><b>Angolazione: ${VIEWS.find(v => v[0] === slot)[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
       ${n ? step(++k, n === 1 ? 'Prendi la foto di riferimento' : `Prendi le ${n} foto di riferimento`, `<button class="alt" data-act="gptRefs">${phone ? 'Condividi con ChatGPT' : n === 1 ? 'Scarica la foto' : 'Scarica le foto'}</button><button class="alt" data-act="gptSave" ${phone ? '' : 'hidden'}>Scaricale</button>`) : ''}
       ${step(++k, n ? 'Allega le foto, incolla il prompt e invia' : 'Invia il prompt', `<a class="button go" data-act="gptOpen" target="_blank" rel="noopener" href="${esc('https://chatgpt.com/?hints=picture_v2' + (n ? '' : '&q=' + encodeURIComponent(prompt)))}">Apri ChatGPT</a><button class="alt" data-act="gptCopy">Copia il prompt</button>`)}
       ${step(++k, 'Riporta qui l\'immagine', '<button data-act="gptPick">Scegli il file</button><button class="alt" data-act="gptPaste">Incolla</button>')}</div>
