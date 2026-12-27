@@ -103,6 +103,7 @@ async function price(j: Job): Promise<{ usd: number; exact: boolean; error?: str
     const r = await hf("/estimate/" + pathOf(j), { method: "POST", body: JSON.stringify(body) });
     const usd = parseFloat(r.usd);
     if (isFinite(usd)) return { usd, exact: true };
+    return { usd: guess, exact: false, error: "prezzo non leggibile: " + JSON.stringify(r).slice(0, 400) };
   } catch (e) {
     if (e instanceof Fail && ["missing_key", "bad_key"].includes(e.code)) throw e;
     return { usd: guess, exact: false, error: (e as Error).message };
