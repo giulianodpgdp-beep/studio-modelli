@@ -83,7 +83,7 @@ async function poll() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
 /* ---------- motori ---------- */
-const nameOf = id => id === 'openai' ? 'GPT Image (OpenAI)' : (S.models.find(m => m.id === id)?.name || (set().extra || []).find(m => m.id === id)?.name || id);
+const nameOf = id => id === 'chatgpt' ? 'ChatGPT, dal tuo abbonamento' : id === 'openai' ? 'GPT Image (OpenAI)' : (S.models.find(m => m.id === id)?.name || (set().extra || []).find(m => m.id === id)?.name || id);
 function engine(type, tier) {
   const s = set(), chosen = type === 'image' ? s.imageEngine : tier === 'bozza' ? s.draftEngine : s.finalEngine;
   if (chosen) return chosen;
@@ -141,7 +141,8 @@ function vCharacters() {
   view.innerHTML = `<div class="set">${SCENE}<span class="brand">Model Studio</span><div class="say"><h1>${all.length ? 'I tuoi personaggi' : 'Il set è pronto'}</h1><p>${all.length ? 'Scegline uno da perfezionare, oppure portane un altro sul set.' : 'Crea il primo personaggio: lo vestirai con la tua merce ogni volta che vuoi.'}</p><button class="go" data-act="newChar">Crea un personaggio</button></div></div>${keyNote('higgsfield')}
   ${all.length ? `<div class="film">${all.map(d => shot('go', '#personaggio-' + d.id, d.data.face ? media(d.data.face) : '<span class="fill">Volto da scegliere</span>', d.data.name || 'Senza nome', d.data.ok ? 'Pronto' : 'In costruzione', d.data.ok)).join('')}</div>` : ''}`;
 }
-const keyNote = k => S.keys[k] ? '' : `<p class="note">${{ higgsfield: 'Per generare immagini e video manca la chiave di Higgsfield.', elevenlabs: 'Per le voci manca la chiave di ElevenLabs.', claude: 'Per la revisione manca la chiave di Claude.' }[k]} Trovi i passaggi in <a href="#impostazioni">Conti</a>.</p>`;
+const helpRow = c => `<div class="row" style="margin-top:12px"><button class="alt" data-act="help" ${S.keys.claude ? '' : 'disabled'}>Scrivilo con Claude</button>${c.before ? '<button class="text" data-act="undoPrompt">Rimetti il testo di prima</button>' : ''}</div>`;
+const keyNote = k => S.keys[k] ? '' : `<p class="note">${{ higgsfield: 'Per generare immagini e video manca la chiave di Higgsfield.', elevenlabs: 'Per le voci manca la chiave di ElevenLabs.', claude: 'Per scrivere e rivedere i prompt manca la chiave di Claude.' }[k]} Trovi i passaggi in <a href="#impostazioni">Conti</a>.</p>`;
 
 function vCharacter(id) {
   const c = D('character', id); if (!c) return go('#personaggi');
@@ -155,11 +156,12 @@ function vCharacter(id) {
       <label for="a-segni">Segni particolari</label><input id="a-segni" data-f="answers.segni" value="${esc(c.answers?.segni)}" placeholder="Lentiggini, neo sulla guancia, barba curata">
       <div class="row" style="margin-top:12px"><button class="text" data-act="toFree">Trasforma in testo e modificalo</button></div>`
       : `<label for="prompt">Prompt del personaggio</label><textarea id="prompt" data-f="prompt" placeholder="Donna di 28 anni, viso ovale, capelli castani mossi…">${esc(c.prompt)}</textarea>`}
+    ${helpRow(c)}
   </section>
   <section id="s-volto"><header><h2>Scegli il volto</h2></header>
     <p class="soft small">Genera qualche proposta e cerchia quella giusta: diventa la base di tutte le altre immagini.</p>
     <div class="film">${prop.map(j => jobShot(j, c.face, 'face')).join('') || '<div class="shot"><span class="ph"><span class="fill">Qui arrivano le proposte</span></span></div>'}</div>
-    <button class="go" data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button>
+    <button class="go" data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button> <button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button>
   </section>
   <section id="s-viste" class="${c.face ? '' : 'off'}"><header><h2>Angolazioni</h2><span class="soft small">${done} di ${VIEWS.length} approvate</span></header>
     <p class="soft small">Più viste approvi, più il personaggio resta uguale nei video. Le prime quattro sono le più utili.</p>
@@ -213,6 +215,7 @@ function vContent(id) {
     ${video ? `<div><label for="dur">Durata</label><select id="dur" data-f="duration" data-num>${opt([4, 5, 6, 8, 10, 12, 15, 20, 30].map(n => [String(n), n + ' secondi']), String(c.duration || 5))}</select></div>` : ''}</div>
     ${video ? `<label>Qualità</label>${seg('tier', [['bozza', 'Bozza'], ['finale', '720p'], ['full', '1080p']], c.tier || 'bozza')}` : ''}
     <label for="desc">Descrivi la scena</label><textarea id="desc" data-f="desc" placeholder="${video ? 'Prende la giacca dalla sedia, la porta sulle spalle e si gira verso lo specchio' : 'In piedi vicino alla finestra, luce del mattino, mano in tasca'}">${esc(c.desc)}</textarea>
+    ${helpRow(c)}
     ${video ? `<label for="speech">Cosa dice (facoltativo)</label><textarea id="speech" data-f="speech" maxlength="600" style="min-height:70px" placeholder="Guarda come cade bene questa giacca.">${esc(c.speech)}</textarea>
       ${ch && !ch.voice ? '<p class="small soft">Questo personaggio non ha ancora una voce.</p>' : ''}<button class="alt" data-act="tts" ${ch?.voice && S.keys.elevenlabs ? '' : 'disabled'}>${c.audio ? 'Rifai la voce' : 'Crea la voce'}</button>${c.audio ? `<audio controls src="${esc(S.urls[c.audio])}"></audio><p class="small soft">Dura ${String((+c.audioSec).toFixed(1)).replace('.', ',')} secondi. <button class="text" data-act="noAudio">Togli la voce</button></p>` : ''}` : ''}
   </section>
@@ -225,6 +228,7 @@ function vContent(id) {
     <button class="text" data-act="useMine">Usa la mia descrizione così com'è</button>
   </section>
   <section class="${ready ? '' : 'off'}"><header><h2>Genera</h2></header><button class="wide go" data-act="launch" ${ready && (S.keys.higgsfield || (S.keys.openai && !video)) ? '' : 'disabled'}>Vedi il costo e genera</button>
+    ${video ? '' : `<button class="alt wide" style="margin-top:10px" data-act="gpt" data-arg="risultato" ${ready ? '' : 'disabled'}>Crea con ChatGPT</button>`}
     ${jobs.length ? `<div class="film">${jobs.map(j => jobShot(j)).join('')}</div>` : ''}
     <div class="row" style="margin-top:12px"><button class="alt" data-act="dupContent">Duplica per cambiare qualcosa</button><button class="text danger" data-act="delete" data-arg="content">Elimina</button></div></section>`;
 }
@@ -237,7 +241,7 @@ function vGallery() {
 function vSettings() {
   const s = set(), cap = s.cap ?? 60, list = s.engines || [], ok = t => list.filter(e => e.type === t && e.ok).map(e => [e.id, `${e.name}${e.usd ? ` (${usd(t === 'video' ? e.usd / 5 : e.usd)}${t === 'video' ? ' al secondo' : ''})` : ''}`]);
   const sel = (f, label, t, tier) => { const cur = engine(t, tier), o = ok(t); if (t === 'image' && S.keys.openai) o.push(['openai', 'GPT Image, chiave OpenAI']); if (cur && !o.some(x => x[0] === cur)) o.push([cur, nameOf(cur) + ' (da verificare)']); return `<label for="${f}">${label}</label><select id="${f}" data-f="${f}">${opt(o, cur)}</select>`; };
-  const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'revisione del prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['openai', 'OpenAI', 'facoltativo, solo immagini', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
+  const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'aiuto e revisione dei prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['openai', 'OpenAI', 'facoltativo, immagini a consumo (per il tuo abbonamento basta il pulsante Crea con ChatGPT)', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
   view.innerHTML = `<h1>Conti</h1>
   <section><header><h2>Spesa di questo mese</h2></header><div class="big">${usd(S.spent)}</div><div class="meter"><i class="${S.spent > cap * .8 ? 'hot' : ''}" style="width:${Math.min(100, cap ? S.spent / cap * 100 : 100)}%"></i></div>
     <p class="small soft">Somma delle stime di immagini, video e revisioni. Il piano ElevenLabs è a parte; per il conto esatto valgono i siti dei servizi.</p>
@@ -301,6 +305,11 @@ async function launch(list, kind, id, title) {
   route(); poll(); if (err) toast(err);
 }
 const jobBase = (type, tier) => { const m = engine(type, tier); return m === 'openai' ? { type, provider: 'openai' } : { type, provider: 'higgsfield', model: m }; };
+function faceJob(c) {
+  const free = c.mode === 'libero', text = (free ? c.prompt : guided(c.answers) || '')?.trim();
+  if (!text || (!free && !c.answers?.genere)) { toast(free ? 'Scrivi prima il prompt.' : 'Scegli almeno la persona e, se vuoi, il resto.'); return null; }
+  return { ...jobBase('image'), refs: [], aspect: '3:4', prompt: `${text} Ritratto a mezzo busto, frontale, sguardo in camera. ${LOOK}` };
+}
 const viewJob = (c, k, extra) => ({ slot: k, job: { ...jobBase('image'), refs: [...new Set([c.face, c.views?.primo_piano, k === 'retro' || k === 'basso' ? c.views?.fronte : null].filter(Boolean))], aspect: k === 'primo_piano' ? '3:4' : '9:16', prompt: `La stessa identica persona delle immagini di riferimento: stesso viso, stessi capelli, stessa corporatura, stessa carnagione. Nuova inquadratura: ${VIEWS.find(v => v[0] === k)[2]}. ${LOOK}${extra ? ' ' + extra : ''}` } });
 
 function contentJob(c) {
@@ -319,6 +328,47 @@ async function shrink(file) {
   return new Promise(r => cv.toBlob(r, 'image/jpeg', .9));
 }
 
+/* ---------- scrivere il prompt con Claude ---------- */
+function helpSheet(wait) {
+  const c = D(cur.kind, cur.id), h = c.help || [], last = h[h.length - 1], r = last?.reply;
+  open(`<h2>Scriviamolo insieme</h2>${r ? `<p class="small soft" style="margin-top:10px">Hai chiesto: ${esc(last.me)}</p><p>${esc(r.messaggio)}</p>
+    <div class="list">${r.proposte.map((p, i) => `<div class="note"><b>${esc(p.nome)}</b><p style="margin:6px 0 12px">${esc(p.prompt)}</p>${p.battuta && c.type === 'video' ? `<p class="small soft">Battuta: ${esc(p.battuta)}</p>` : ''}<button class="alt" data-act="useHelp" data-arg="${i}">Usa questo</button></div>`).join('')}</div>
+    ${r.domande.map((q, i) => `<label>${esc(q.domanda)}</label><div class="chips">${q.opzioni.map((o, k) => `<button class="alt" data-act="helpPick" data-arg="${i}|${k}">${esc(o)}</button>`).join('')}</div>`).join('')}`
+    : `<p style="margin-top:8px">${cur.kind === 'character' ? 'Racconta chi hai in mente, anche in due parole: Claude scrive la descrizione completa.' : 'Racconta la scena che vuoi, anche in due parole: Claude guarda personaggio e merce e scrive la descrizione completa.'}</p>`}
+    <label for="idea">${r ? 'Rispondi o chiedi una modifica' : 'La tua idea'}</label><textarea id="idea" data-f="helpDraft" style="min-height:80px" placeholder="${r ? 'La prima, ma con capelli più corti' : cur.kind === 'character' ? 'Ragazza mediterranea, aria sicura, adatta a capi eleganti' : 'Mattina a Napoli, si infila la giacca prima di uscire'}">${esc(c.helpDraft)}</textarea>
+    <div class="row" style="margin-top:12px"><button class="go" data-act="askClaude" ${wait ? 'disabled' : ''}>${wait ? 'Claude sta scrivendo…' : 'Chiedi a Claude'}</button><button class="alt" data-act="close">Chiudi</button>${r ? '<button class="text" data-act="helpReset">Ricomincia da capo</button>' : ''}</div>`);
+}
+function helpContext(kind, c) {
+  if (kind === 'character') return { refs: [], text: `Personaggio "${c.name || 'senza nome'}". Descrizione attuale: ${(c.mode === 'libero' ? c.prompt : Object.values(c.answers || {}).some(Boolean) ? guided(c.answers) : '') || 'ancora vuota'}` };
+  const ch = D('character', c.character), its = (c.items || []).map(i => D('item', i)).filter(Boolean);
+  return {
+    refs: [ch && (ch.views?.fronte || ch.face), ...its.map(i => i.photos?.[0])].filter(Boolean),
+    text: [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, ch ? `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}` : 'Personaggio non ancora scelto.', ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.note || ''}`), 'Le immagini allegate, se ci sono, mostrano prima il personaggio e poi gli articoli.', c.speech ? `Battuta attuale: "${c.speech}"` : '', `Descrizione attuale: ${c.desc || 'ancora vuota'}`].filter(Boolean).join('\n'),
+  };
+}
+
+/* ---------- immagini con l'abbonamento ChatGPT: si aprono là e si riportano qui ---------- */
+let G = null;
+const phone = matchMedia('(pointer:coarse)').matches;
+async function importImages(files) {
+  const g = G; if (!g || g.busy) return;
+  const list = [...files].filter(f => !f.type || f.type.startsWith('image/')).slice(0, 6); if (!list.length) return toast('Non ho trovato un\'immagine da incollare.');
+  g.busy = true; let last;
+  try {
+    for (const f of list) {
+      toast('Porto l\'immagine nell\'app…');
+      const blob = await shrink(f), u = await api('upload', { kind: g.kind, id: g.id, ext: 'jpg' });
+      const r = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); if (!r.ok) throw new Error('Caricamento non riuscito: riprova.');
+      const j = await api('import', { id: uid(), target_kind: g.kind, target_id: g.id, slot: g.slot, path: u.path, prompt: g.prompt });
+      S.jobs[j.id] = j; last = u.path; await loadUrls([u.path]);
+    }
+  } finally { g.busy = false; if (last) route(); }
+  if (cur.id !== g.id) return toast('Immagine salvata.');
+  if (g.slot === 'risultato') { close(); toast('Immagine salvata nel contenuto.'); }
+  else if (g.slot === 'proposta') { close(); toast('Immagine salvata: toccala per usarla come volto.'); }
+  else A.view(g.slot, last);
+}
+
 /* ---------- azioni ---------- */
 const A = {
   jump: a => document.getElementById(a)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
@@ -329,10 +379,58 @@ const A = {
   useItem: () => { const it = D('item', cur.id), c = it.from && D('content', it.from); if (c) { if (!c.items.includes(cur.id)) c.items.push(cur.id); save('content', it.from); return go('#contenuto-' + it.from); } go('#contenuto-' + create('content', { type: 'image', aspect: '9:16', items: [cur.id], duration: 5, tier: 'bozza' })); },
   seg(arg) { const [f, v] = arg.split('|'); D(cur.kind, cur.id)[f] = v; save(cur.kind, cur.id); route(); },
   toFree() { const c = D('character', cur.id); c.prompt = guided(c.answers); c.mode = 'libero'; save('character', cur.id); route(); },
+  help: () => helpSheet(),
+  helpReset() { const c = D(cur.kind, cur.id); c.help = []; save(cur.kind, cur.id); helpSheet(); },
+  helpPick(arg) { const [i, k] = arg.split('|'), c = D(cur.kind, cur.id), q = c.help[c.help.length - 1].reply.domande[i], t = $('#idea'); t.value = (t.value.trim() ? t.value.trim() + '\n' : '') + q.domanda + ' ' + q.opzioni[k]; c.helpDraft = t.value; save(cur.kind, cur.id); },
+  async askClaude() {
+    const { kind, id } = cur, c = D(kind, id), idea = $('#idea').value.trim(); if (!idea) return toast('Scrivi prima la tua idea.');
+    helpSheet(true); const x = helpContext(kind, c);
+    const r = await api('help', { id: uid(), kind, target_id: id, idea, context: x.text, refs: x.refs, history: c.help || [] });
+    S.spent += r.usd; c.help = [...(c.help || []), { me: idea, reply: r.reply }].slice(-6); if ((c.helpDraft || '').trim() === idea) c.helpDraft = ''; save(kind, id);
+    if (cur.id === id && (!sheet.open || $('#idea'))) helpSheet(); else toast('Claude ha risposto.');
+  },
+  useHelp(i) {
+    const c = D(cur.kind, cur.id), p = c.help[c.help.length - 1].reply.proposte[i];
+    if (cur.kind === 'character') { c.before = { mode: c.mode || 'guidato', prompt: c.prompt || '' }; c.mode = 'libero'; c.prompt = p.prompt; }
+    else { c.before = { desc: c.desc || '', speech: c.speech || '', audio: c.audio || null, audioSec: c.audioSec || null }; c.desc = p.prompt; if (c.type === 'video' && p.battuta && p.battuta !== c.speech) { c.speech = p.battuta; delete c.audio; delete c.audioSec; } }
+    save(cur.kind, cur.id); close(); route(); toast('Testo inserito: puoi ancora modificarlo.');
+  },
+  undoPrompt() { const c = D(cur.kind, cur.id); Object.assign(c, c.before); if (!c.audio) { delete c.audio; delete c.audioSec; } delete c.before; save(cur.kind, cur.id); route(); },
+  async gpt(slot) {
+    const { kind, id } = cur, c = D(kind, id), extra = $('#fix')?.value.trim();
+    if (kind === 'character' && slot !== 'proposta' && !c.face) return toast('Scegli prima il volto.');
+    const job = kind === 'content' ? contentJob(c).job : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
+    const refs = job.refs, prompt = `Crea un'immagine in formato ${job.aspect}${refs.length ? `, usando le ${refs.length === 1 ? 'foto allegata' : refs.length + ' foto allegate, nell\'ordine in cui le ricevi'} come riferimento` : ''}.\n\n${job.prompt}`.replace('usando le foto allegata', 'usando la foto allegata');
+    const g = G = { slot, kind, id, prompt, refs, files: null };
+    const n = refs.length, step = (k, t, b) => `<div class="note"><b>${k}. ${t}</b><div class="row" style="margin-top:10px">${b}</div></div>`; let k = 0;
+    open(`<h2>Crea con ChatGPT</h2><p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
+      ${n ? step(++k, n === 1 ? 'Prendi la foto di riferimento' : `Prendi le ${n} foto di riferimento`, `<button class="alt" data-act="gptRefs">${phone ? 'Condividi con ChatGPT' : n === 1 ? 'Scarica la foto' : 'Scarica le foto'}</button><button class="alt" data-act="gptSave" ${phone ? '' : 'hidden'}>Scaricale</button>`) : ''}
+      ${step(++k, n ? 'Allega le foto, incolla il prompt e invia' : 'Invia il prompt', `<a class="button go" data-act="gptOpen" target="_blank" rel="noopener" href="${esc('https://chatgpt.com/?hints=picture_v2' + (n ? '' : '&q=' + encodeURIComponent(prompt)))}">Apri ChatGPT</a><button class="alt" data-act="gptCopy">Copia il prompt</button>`)}
+      ${step(++k, 'Riporta qui l\'immagine', '<button data-act="gptPick">Scegli il file</button><button class="alt" data-act="gptPaste">Incolla</button>')}</div>
+      <input type="file" id="gfile" accept="image/*" multiple hidden><details><summary>Prompt per ChatGPT</summary><p class="small" style="white-space:pre-wrap">${esc(prompt)}</p></details><button class="alt" data-act="close">Chiudi</button>`);
+    // le foto si preparano subito: la condivisione del telefono parte solo se sono già pronte
+    if (n) { await loadUrls(refs); g.files = await Promise.all(refs.map(async (p, i) => { const b = await (await fetch(S.urls[p])).blob(), e = p.split('.').pop(); return new File([b], `riferimento-${i + 1}.${e}`, { type: e === 'jpg' ? 'image/jpeg' : 'image/' + e }); })); }
+  },
+  async gptRefs() {
+    if (!G.files) return toast('Preparo le foto: riprova tra un secondo.');
+    if (phone && navigator.canShare?.({ files: G.files })) {
+      navigator.clipboard?.writeText(G.prompt).catch(() => {});
+      try { await navigator.share({ files: G.files, text: G.prompt }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    A.gptSave();
+  },
+  gptSave() { if (!G.files) return toast('Preparo le foto: riprova tra un secondo.'); G.files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }, i * 350)); toast('Foto scaricate: allegale in ChatGPT nell\'ordine del numero.'); },
+  gptCopy() { navigator.clipboard.writeText(G.prompt).then(() => toast('Prompt copiato.'), () => toast('Copia non riuscita: apri "Prompt per ChatGPT" e copialo da lì.')); },
+  // senza foto il prompt arriva già scritto; con le foto si incolla, così non parte prima che siano allegate
+  gptOpen() { navigator.clipboard?.writeText(G.prompt).catch(() => {}); toast(G.refs.length ? 'Prompt copiato: incollalo in ChatGPT.' : 'Se non trovi il prompt già scritto, incollalo: è copiato.'); },
+  gptPick: () => $('#gfile').click(),
+  async gptPaste() {
+    let l; try { l = await navigator.clipboard.read(); } catch { return toast('Il browser non mi lascia leggere gli appunti: scegli il file.'); }
+    const out = []; for (const i of l) { const t = i.types.find(x => x.startsWith('image/')); if (t) out.push(await i.getType(t)); }
+    await importImages(out);
+  },
   async proposals() {
-    const c = D('character', cur.id), text = (c.mode === 'libero' ? c.prompt : guided(c.answers) || '')?.trim();
-    if (!text || (c.mode !== 'libero' && !c.answers?.genere)) return toast(c.mode === 'libero' ? 'Scrivi prima il prompt.' : 'Scegli almeno la persona e, se vuoi, il resto.');
-    const job = { ...jobBase('image'), refs: [], aspect: '3:4', prompt: `${text} Ritratto a mezzo busto, frontale, sguardo in camera. ${LOOK}` };
+    const job = faceJob(D('character', cur.id)); if (!job) return;
     await launch([1, 2, 3].map(() => ({ slot: 'proposta', job })), 'character', cur.id, 'Tre proposte di volto');
   },
   async face(arg) {
@@ -340,13 +438,13 @@ const A = {
     open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button data-act="setFace" data-arg="${esc(p)}" ${c.face === p ? 'disabled' : ''}>${c.face === p ? 'È il volto scelto' : 'Usa questo volto'}</button><button class="alt" data-act="close">Chiudi</button>${c.face === p ? '' : `<button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button>`}</div>`);
   },
   async setFace(p) { const c = D('character', cur.id), had = Object.keys(c.views || {}).length; close(); if (had && !await ask('Cambi volto?', 'Le angolazioni approvate mostrano il volto di prima: verranno tolte e dovrai rifarle.', 'Cambia volto')) return; c.face = p; c.views = {}; c.ok = false; save('character', cur.id); route(); },
-  view(k) {
-    const c = D('character', cur.id), l = jobsOf('character', cur.id, k), all = l.flatMap(j => j.results), p = c.views?.[k] || all[0], bad = l[0]?.status === 'failed' && l[0].error;
+  view(k, show) {
+    const c = D('character', cur.id), l = jobsOf('character', cur.id, k), all = l.flatMap(j => j.results), p = show || c.views?.[k] || all[0], bad = l[0]?.status === 'failed' && l[0].error;
     if (!c.face) return toast('Scegli prima il volto.');
     open(`<h2>${esc(VIEWS.find(v => v[0] === k)[1])}</h2>${p ? `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">` : ''}${bad ? `<p class="err">${esc(bad)}</p>` : ''}
     ${p ? `<div class="row"><button data-act="okView" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli l\'approvazione' : 'Approva'}</button></div>` : ''}
     ${all.length > 1 ? `<div class="film">${all.map(x => shot('okView', k + '|' + x, media(x), '', '', c.views?.[k] === x)).join('')}</div>` : ''}
-    <label for="fix">Cosa vuoi cambiare (facoltativo)</label><textarea id="fix" style="min-height:70px" placeholder="Capelli dietro le spalle, sguardo più rilassato"></textarea><div class="row" style="margin-top:10px"><button class="alt" data-act="redoView" data-arg="${k}">${p ? 'Rifai' : 'Crea'}</button><button class="alt" data-act="close">Chiudi</button></div>`);
+    <label for="fix">Cosa vuoi cambiare (facoltativo)</label><textarea id="fix" style="min-height:70px" placeholder="Capelli dietro le spalle, sguardo più rilassato"></textarea><div class="row" style="margin-top:10px"><button class="alt" data-act="redoView" data-arg="${k}">${p ? 'Rifai' : 'Crea'}</button><button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
   },
   okView(arg) { const [k, p] = arg.split('|'), c = D('character', cur.id); (c.views ||= {})[k] === p ? delete c.views[k] : c.views[k] = p; save('character', cur.id); close(); route(); },
   redoView(k) { const t = $('#fix').value.trim(); return launch([viewJob(D('character', cur.id), k, t)], 'character', cur.id, VIEWS.find(v => v[0] === k)[1]); },
@@ -400,7 +498,7 @@ const A = {
 };
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
-  const f = A[b.dataset.act]; if (!f) return; if (b.tagName === 'A') e.preventDefault();
+  const f = A[b.dataset.act]; if (!f) return; if (b.tagName === 'A' && !b.target) e.preventDefault();
   const slow = f.constructor.name === 'AsyncFunction' && !['yes', 'no'].includes(b.dataset.act); if (slow) b.disabled = true;
   try { await f(b.dataset.arg); } catch (err) { if (sheet.open) close(); toast(err.message); if (err.code === 'locked') vLock(err.message); } finally { if (slow && b.isConnected) b.disabled = false; }
 });
@@ -412,7 +510,12 @@ document.addEventListener('input', e => {
   save(cur.kind, cur.id);
 });
 /* I pulsanti che dipendono dai campi si aggiornano uscendo dal campo */
+document.addEventListener('paste', e => {
+  const f = [...(e.clipboardData?.files || [])]; if (!$('#gfile') || !f.length) return;
+  e.preventDefault(); importImages(f).catch(err => toast(err.message));
+});
 document.addEventListener('change', async e => {
+  if (e.target.id === 'gfile') { const f = [...e.target.files]; e.target.value = ''; return importImages(f).catch(err => toast(err.message)); }
   if (e.target.id === 'file') {
     const files = [...e.target.files], id = cur.id, c = D('item', id); e.target.value = '';
     for (const f of files.slice(0, 6 - c.photos.length)) {

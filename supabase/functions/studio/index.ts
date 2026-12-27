@@ -304,6 +304,64 @@ async function review(b: any) {
   return out;
 }
 
+const HELP_TOOL = {
+  name: "risposta", description: "Risponde all'utente e consegna le proposte di prompt",
+  input_schema: {
+    type: "object", required: ["messaggio", "domande", "proposte"],
+    properties: {
+      messaggio: { type: "string", description: "Una o due frasi" },
+      domande: { type: "array", maxItems: 3, description: "Solo se la risposta cambierebbe davvero il risultato, altrimenti vuoto", items: { type: "object", required: ["domanda", "opzioni"], properties: { domanda: { type: "string" }, opzioni: { type: "array", minItems: 2, maxItems: 4, items: { type: "string", description: "Poche parole" } } } } },
+      proposte: { type: "array", minItems: 1, maxItems: 3, items: { type: "object", required: ["nome", "prompt"], properties: { nome: { type: "string", description: "Due o tre parole" }, prompt: { type: "string", description: "Testo completo in italiano, pronto da usare" }, battuta: { type: "string", description: "Solo per i video, se l'utente vuole che la persona parli" } } } },
+    },
+  },
+};
+// Claude aiuta a scrivere il prompt, a botta e risposta
+async function help(b: any) {
+  need("Claude", "ANTHROPIC_API_KEY");
+  if (!UUID.test(b.id || "") || !["character", "content"].includes(b.kind) || !/^[a-z0-9-]{1,40}$/.test(b.target_id || "")) throw new Fail("bad", "Richiesta non valida.");
+  const idea = String(b.idea || "").trim().slice(0, 3000);
+  if (!idea) throw new Fail("bad", "Scrivi prima la tua idea.");
+  const urls = await signed((b.refs || []).slice(0, 6));
+  const pics = (b.refs || []).slice(0, 6).filter((p: string) => urls[p]).map((p: string) => ({ type: "image", source: { type: "url", url: urls[p] } }));
+  const turns: any[] = [];
+  for (const h of (Array.isArray(b.history) ? b.history : []).slice(-5)) {
+    if (!h?.me || !h?.reply) continue;
+    turns.push({ role: "user", content: String(h.me).slice(0, 3000) }, { role: "assistant", content: JSON.stringify(h.reply).slice(0, 8000) });
+  }
+  const role = b.kind === "character"
+    ? "Aiuti a creare il volto e il corpo di un modello o una modella che indosserà i capi in vendita. Il prompt descrive solo la persona: età, viso, pelle con le sue imperfezioni, occhi, capelli, corporatura, altezza, espressione, segni particolari. Non scrivere inquadratura, luce, sfondo o vestiti: li aggiunge l'app. Dettagli concreti e asimmetrie naturali rendono il volto credibile; evita aggettivi vuoti come bellissima o perfetta. Non copiare persone reali o famose: se l'utente ne nomina una, proponi un volto originale e dillo."
+    : "Aiuti a descrivere una foto o un video in cui il personaggio indossa o mostra i capi in vendita. Il prompt descrive ambiente, luce, inquadratura, postura e azione. Non ridescrivere il volto e non inventare dettagli dei capi: li prendono dalle foto. Nei video un'azione alla volta, con tempi compatibili con la durata indicata; una battuta deve stare nella durata (circa due parole al secondo).";
+  const r = await fetch(AN + "/v1/messages", {
+    method: "POST", headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-5-6", max_tokens: 3000, tools: [HELP_TOOL], tool_choice: { type: "tool", name: "risposta" },
+      system: "Lavori in uno studio di moda che produce foto e video iperrealistici con modelli generati da AI. " + role + " Parla in italiano semplice, breve e concreto. Dai sempre almeno una proposta usabile subito, anche se fai domande. Se l'idea è aperta dai tre proposte davvero diverse; se l'utente chiede una modifica, dai una sola proposta: quella di prima con la modifica e il resto invariato. Le persone sono sempre adulte; niente contenuti sessuali.",
+      messages: [...turns, { role: "user", content: [...pics, { type: "text", text: "Situazione attuale nell'app:\n" + String(b.context || "").slice(0, 5000) + "\n\nRichiesta dell'utente: " + idea }] }],
+    }),
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Fail(r.status === 401 ? "bad_key" : "claude", "Claude: " + (d?.error?.message || r.status), 422);
+  const out = d.content?.find((c: any) => c.type === "tool_use")?.input;
+  const proposte = (Array.isArray(out?.proposte) ? out.proposte : []).filter((p: any) => p?.prompt);
+  const usd = ((d.usage?.input_tokens || 0) * 3 + (d.usage?.output_tokens || 0) * 15) / 1e6;
+  await db.from("studio_jobs").insert({ id: b.id, type: "review", status: "done", provider: "claude", model: d.model, target_kind: b.kind, target_id: b.target_id, cost_usd: usd, finished_at: new Date().toISOString() });
+  if (!proposte.length) throw new Fail("claude", "La risposta è arrivata incompleta: riprova.", 502);
+  return { reply: { messaggio: String(out.messaggio || ""), domande: (Array.isArray(out.domande) ? out.domande : []).filter((q: any) => q?.domanda && Array.isArray(q.opzioni)), proposte }, usd };
+}
+
+// Immagine fatta fuori dall'app (abbonamento ChatGPT) e riportata qui: vale come una generazione a costo zero
+async function importImage(b: any) {
+  const { id, target_kind: kind, target_id: tid, path } = b;
+  if (!UUID.test(id || "") || !["character", "content"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "") || !FILE_OK.test(path || "") || !path.startsWith(`${kind}/${tid}/`)) throw new Fail("bad", "Richiesta non valida.");
+  await getFile(path);
+  const { data, error } = await db.from("studio_jobs").insert({
+    id, type: "image", status: "done", provider: "chatgpt", model: "chatgpt", target_kind: kind, target_id: tid, slot: String(b.slot || "").slice(0, 40) || null,
+    params: { prompt: String(b.prompt || "").slice(0, 8000) }, cost_usd: 0, cost_exact: true, results: [path], finished_at: new Date().toISOString(),
+  }).select().single();
+  if (error) throw new Fail("db", error.message, 500);
+  return data;
+}
+
 async function removeFolder(prefix: string) {
   for (let n = 0; n < 20; n++) {
     const { data } = await db.storage.from(BUCKET).list(prefix, { limit: 100 });
@@ -393,6 +451,8 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     return { list };
   },
   review,
+  help,
+  import: importImage,
   async voices() {
     const r: any = await el("/v2/voices?page_size=100");
     return { voices: (r.voices || []).map((v: any) => ({ id: v.voice_id, name: v.name, category: v.category, labels: Object.values(v.labels || {}).slice(0, 4), preview: v.preview_url })) };
