@@ -573,23 +573,22 @@ const A = {
   newChar: () => go('#personaggio-' + create('character', { mode: 'guidato', answers: {}, views: {} })),
   newScene: () => { const from = cur.kind === 'content' ? cur.id : null; go('#scenario-' + create('scene', { aspect: from ? (D('content', from).aspect === '16:9' ? '16:9' : '9:16') : '9:16', from })); },
   ownScene(slot) { close(); G = { slot, kind: 'scene', id: cur.id, prompt: 'Foto allegata', refs: [], from: 'upload' }; const f = view.querySelector('#gfile'); f.multiple = slot === 'foto'; f.click(); },
-  side(k, fix) {
-    const id = cur.id, c = D('scene', id), all = jobsOf('scene', id, k).flatMap(j => j.results), p = sidePath(c, k) || all[0], x = SIDES.find(v => v[0] === k), l = jobsOf('scene', id, k)[0];
+  side(k, show, fix) {
+    const id = cur.id, c = D('scene', id), all = jobsOf('scene', id, k).flatMap(j => j.results), p = show || sidePath(c, k) || all[0], x = SIDES.find(v => v[0] === k), l = jobsOf('scene', id, k)[0];
     open(`<h2>${x[1]}</h2>${p ? `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">` : `<p style="margin-top:8px">${x[2]}</p>`}${l?.status === 'failed' ? `<p class="err">${esc(l.error)}</p>` : ''}
-    ${p ? `<div class="row"><button data-act="setSide" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli' : 'Usa questa'}</button></div>` : ''}
-    ${all.length > 1 ? `<div class="film">${all.map(q => shot('setSide', k + '|' + q, media(q), '', '', c.views?.[k] === q)).join('')}</div>` : ''}
+    ${p ? `<div class="row"><button data-act="setSide" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli l\'approvazione' : 'Usa questa'}</button><button class="text danger" data-act="delShot" data-arg="${esc(p)}">Elimina</button></div>` : ''}
+    ${all.length > 1 ? `<div class="film">${all.map(q => shot('showSide', k + '|' + q, media(q), '', q === p ? 'In vista' : '', c.views?.[k] === q)).join('')}</div>` : ''}
     <div class="row" style="margin-top:14px"><button class="${p ? 'alt' : 'go'}" data-act="ownScene" data-arg="${k}">${p ? 'Allega un\'altra foto' : 'Allega la foto'}</button></div>
     <label for="fix">Oppure falla creare: cosa vuoi precisare (facoltativo)</label><textarea id="fix" style="min-height:60px" placeholder="Si vede la porta d'ingresso">${esc(typeof fix === 'string' ? fix : '')}</textarea>
     <div class="row" style="margin-top:10px"><button class="alt" data-act="makeSide" data-arg="${k}" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>Creala dalla principale</button><button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
   },
   allSides() { const c = D('scene', cur.id), l = sidesTodo(cur.id).map(([k]) => ({ slot: k, job: sideJob(c, k) })); return launch(l, 'scene', cur.id, l.length === 1 ? 'La parete che manca' : `Le altre ${l.length} pareti`); },
   okSides() { const c = D('scene', cur.id); for (const [k, p] of sidesWait(cur.id)) (c.views ||= {})[k] = p; save('scene', cur.id); route(); toast(wallsMissing(c).length ? 'Approvate.' : 'Le quattro pareti ci sono: dai un nome e conferma.'); },
-  morePhoto(p) { open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="dropMore" data-arg="${esc(p)}">Togli</button></div>`); },
-  dropMore(p) { const c = D('scene', cur.id); c.more = c.more.filter(x => x !== p); save('scene', cur.id); close(); route(); },
+  morePhoto(p) { open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delShot" data-arg="${esc(p)}">Elimina</button></div>`); },
+  showSide(arg) { const [k, p] = arg.split('|'); A.side(k, p, $('#fix')?.value); },
   setSide(arg) { const [k, p] = arg.split('|'), c = D('scene', cur.id); (c.views ||= {})[k] === p ? delete c.views[k] : c.views[k] = p; save('scene', cur.id); close(); route(); },
   makeSide(k) { const c = D('scene', cur.id), t = $('#fix').value.trim(); return launch([{ slot: k, job: sideJob(c, k, t) }], 'scene', cur.id, SIDES.find(x => x[0] === k)[1]); },
-  extraPhoto(p) { open(`<img src="${esc(S.urls[p])}" alt=""><label for="xslot">Cosa mostra</label><select id="xslot" data-photo="${esc(p)}">${opt([['', 'Scegli'], ['principale', 'Parete di fronte (principale)'], ...SIDES.map(x => [x[0], x[1]]), ['altro', 'Altro angolo o dettaglio']], '')}</select><div class="row" style="margin-top:14px"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="dropExtra" data-arg="${esc(p)}">Togli</button></div>`); },
-  dropExtra(p) { const c = D('scene', cur.id); c.extra = c.extra.filter(x => x !== p); save('scene', cur.id); close(); route(); },
+  extraPhoto(p) { open(`<img src="${esc(S.urls[p])}" alt=""><label for="xslot">Cosa mostra</label><select id="xslot" data-photo="${esc(p)}">${opt([['', 'Scegli'], ['principale', 'Parete di fronte (principale)'], ...SIDES.map(x => [x[0], x[1]]), ['altro', 'Altro angolo o dettaglio']], '')}</select><div class="row" style="margin-top:14px"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delShot" data-arg="${esc(p)}">Elimina</button></div>`); },
   confirmScene() {
     const c = D('scene', cur.id), id = cur.id; if (c.ok) { c.ok = false; save('scene', id); return route(); }
     const m = wallsMissing(c); if (m.length) return toast('Servono tutte e quattro le pareti. Mancano: ' + m.join(', ') + '.'); if (!c.name?.trim()) { $('#sname').focus(); return toast('Dai un nome allo scenario.'); }
@@ -597,6 +596,16 @@ const A = {
   },
   async sceneProposals() { const job = sceneJob(D('scene', cur.id)); if (job) await launch([1, 2, 3].map(() => ({ slot: 'proposta', job })), 'scene', cur.id, 'Tre proposte di scenario'); },
   sceneImg(arg) { const c = D('scene', cur.id), [jid, p] = arg.split('|'); open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button data-act="setScene" data-arg="${esc(p)}" ${c.image === p ? 'disabled' : ''}>${c.image === p ? 'È la foto principale' : 'Usa come principale'}</button><button class="alt" data-act="close">Chiudi</button>${c.image === p ? `<button class="text danger" data-act="delMain">Elimina</button>` : `<button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button>`}</div>`); },
+  // elimina davvero la foto, dal personaggio o dallo scenario, e la toglie da dove era usata
+  async delShot(p) {
+    const { kind, id } = cur, c = D(kind, id), j = Object.values(S.jobs).find(x => x.results?.includes(p)), used = Object.values(c.views || {}).includes(p); close();
+    if (!await ask('Eliminare questa foto?', 'Viene cancellata e non si può recuperare.' + (used ? ' È tra quelle approvate: al suo posto ne servirà un\'altra.' : ''), 'Elimina')) return;
+    if (j) { await api('remove_result', { id: j.id }); j.slot = 'eliminato'; j.results = []; }
+    for (const k in c.views || {}) if (c.views[k] === p) delete c.views[k];
+    for (const k of ['extra', 'more']) if (c[k]) c[k] = c[k].filter(x => x !== p);
+    if (used && (kind === 'character' ? !c.views.primo_piano || !c.views.fronte : wallsMissing(c).length)) c.ok = false;
+    save(kind, id); route(); toast('Foto eliminata.');
+  },
   async delMain() {
     const id = cur.id, c = D('scene', id), p = c.image, j = Object.values(S.jobs).find(x => x.results?.includes(p)); close();
     if (!await ask('Eliminare la foto principale?', 'La foto viene cancellata e non si può recuperare.' + (Object.keys(c.views || {}).length ? ' Le altre pareti restano: poi scegli una nuova parete di fronte.' : ''), 'Elimina')) return;
@@ -695,10 +704,11 @@ const A = {
     if (!c.face) return toast('Scegli prima il volto.');
     if (!p) { if (k !== 'primo_piano' && !c.views?.primo_piano) return toast('Prima approva il volto neutro: le altre nascono da lì.'); }
     open(`<h2>${esc(VIEWS.find(v => v[0] === k)[1])}</h2>${p ? `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">` : ''}${bad ? `<p class="err">${esc(bad)}</p>` : ''}
-    ${p ? `<div class="row"><button data-act="okView" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli l\'approvazione' : 'Approva'}</button></div>` : ''}
-    ${all.length > 1 ? `<div class="film">${all.map(x => shot('okView', k + '|' + x, media(x), '', '', c.views?.[k] === x)).join('')}</div>` : ''}
+    ${p ? `<div class="row"><button data-act="okView" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli l\'approvazione' : 'Approva'}</button><button class="text danger" data-act="delShot" data-arg="${esc(p)}">Elimina</button></div>` : ''}
+    ${all.length > 1 ? `<div class="film">${all.map(x => shot('showView', k + '|' + x, media(x), '', x === p ? 'In vista' : '', c.views?.[k] === x)).join('')}</div>` : ''}
     <label for="fix">Cosa vuoi cambiare (facoltativo)</label><textarea id="fix" style="min-height:70px" placeholder="Capelli dietro le spalle, sguardo più rilassato">${esc(fix)}</textarea><div class="row" style="margin-top:10px"><button class="alt" data-act="redoView" data-arg="${k}">${p ? 'Rifai' : 'Crea'}</button><button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
   },
+  showView(arg) { const [k, p] = arg.split('|'); A.view(k, p, $('#fix')?.value); },
   okView(arg) { const [k, p] = arg.split('|'), c = D('character', cur.id); (c.views ||= {})[k] === p ? delete c.views[k] : c.views[k] = p; save('character', cur.id); close(); route(); if (k === 'primo_piano' && c.views[k]) toast('Volto neutro approvato: ora puoi creare le altre.'); },
   async check() {
     const id = cur.id, c = D('character', id), list = [{ key: 'volto', name: 'Volto scelto', want: 'il riferimento: mezzo busto, viso e corporatura giusti', path: c.face }, ...checkList(id)];
