@@ -84,7 +84,8 @@ button.shot:hover img{transform:scale(1.03)}
 .note{background:var(--card);padding:14px 18px;border-radius:16px;margin:12px 0}.list .note{margin:0}
 .note ul{margin:6px 0 0;padding-left:18px}.note li{margin:4px 0}
 .carry{display:flex;gap:14px;align-items:flex-start;margin-top:10px}.carry p{margin:0 0 8px;flex:1}.carry img{display:block;height:110px;max-width:130px;object-fit:contain;border-radius:8px}
-.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{min-height:44px;padding:8px 16px;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips [aria-pressed=true],.chips [aria-pressed=true]:hover:not(:disabled){background:var(--paper);color:var(--plum);box-shadow:none}
+.chips button{min-height:44px;padding:8px 16px;font-size:15px}
 .note .row .alt{background:var(--bg)}
 .meter{height:12px;background:var(--card);border-radius:99px;overflow:hidden;margin:12px 0}.meter i{display:block;height:100%;background:var(--btn);border-radius:99px}.meter i.hot{background:var(--red)}
 .big{font:600 58px/1 var(--title)}

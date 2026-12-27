@@ -125,16 +125,32 @@ const ASK = [
   ['occhi', 'Occhi', ['castani', 'neri', 'verdi', 'azzurri', 'grigi', 'nocciola']], ['capelli', 'Capelli', ['neri', 'castano scuro', 'castano chiaro', 'biondi', 'rossi', 'grigi', 'rasati']],
   ['taglio', 'Taglio', ['lunghi lisci', 'lunghi mossi', 'ricci', 'caschetto', 'corti', 'raccolti']], ['corpo', 'Corporatura', ['snella', 'atletica', 'media', 'morbida', 'curvy', 'robusta']],
   ['altezza', 'Altezza', ['bassa', 'media', 'alta']], ['aria', 'Espressione', ['naturale e serena', 'sorridente', 'elegante e distaccata', 'decisa', 'solare']]];
+/* Poche immagini, ognuna con un compito: volto neutro come base, il resto solo quando la scena lo richiede.
+   [chiave, nome, inquadratura, quando si usa, ruolo nel prompt] */
 const VIEWS = [
-  ['primo_piano', 'Primo piano', 'primo piano del viso, frontale, sguardo in camera'], ['fronte', 'Figura intera', 'figura intera di fronte, in piedi, dalla testa alle scarpe, braccia rilassate'],
-  ['trequarti', 'Tre quarti', 'mezzo busto di tre quarti, viso girato di 45 gradi'], ['profilo', 'Profilo', 'mezzo busto di profilo a 90 gradi'],
-  ['retro', 'Di spalle', 'figura intera di spalle, dalla testa alle scarpe'], ['basso', 'Dal basso', 'figura intera ripresa leggermente dal basso, posa in movimento']];
+  ['primo_piano', 'Volto neutro', 'primo piano del viso, frontale, espressione neutra e rilassata, bocca chiusa, sguardo in camera', 'Sempre: è la base', 'definitive face reference: features, skin, hairline'],
+  ['trequarti', 'Tre quarti', 'primo piano di viso e spalle, testa girata di 45 gradi, espressione neutra, bocca chiusa', 'Sempre', 'the same face turned 45 degrees'],
+  ['fronte', 'Figura intera', 'figura intera di fronte, in piedi, dalla testa alle scarpe, braccia rilassate, espressione neutra', 'Sempre', 'body proportions, height and hair length; its plain clothes are only a neutral base'],
+  ['sorriso', 'Sorriso', 'primo piano del viso, frontale, sorriso naturale con i denti visibili, sguardo in camera', 'Se sorride o parla', 'how this person smiles: teeth and cheeks; use only for smiling or speaking moments'],
+  ['profilo', 'Profilo', 'viso e spalle di profilo a 90 gradi, espressione neutra, bocca chiusa', 'Se si gira', 'the same face in profile'],
+  ['retro', 'Di spalle', 'figura intera di spalle, dalla testa alle scarpe, braccia rilassate', 'Se si vede da dietro', 'the same person from behind: hair and body']];
 const LOOK = 'Fotografia realistica da studio, fondale neutro grigio chiaro, luce morbida e naturale, pelle vera con pori e piccole imperfezioni, nessun ritocco, obiettivo 85mm. Abiti base semplici: maglietta bianca aderente e jeans, senza loghi. Una sola persona, adulta.';
 function guided(a = {}) {
   const v = k => a[k];
   return [`${v('genere') || 'Donna'} adulta${v('genere') === 'uomo' ? ' (uomo adulto)' : ''}`, v('eta'), v('pelle') && 'carnagione ' + v('pelle'), v('viso') && 'viso ' + v('viso'), v('occhi') && 'occhi ' + v('occhi'), v('capelli') && 'capelli ' + v('capelli') + (v('taglio') ? ' ' + v('taglio') : ''), v('corpo') && 'corporatura ' + v('corpo'), v('altezza') && 'altezza ' + v('altezza'), v('aria') && 'espressione ' + v('aria')].filter(Boolean).join(', ').replace('uomo adulta (uomo adulto)', 'uomo adulto') + '.' + (a.segni ? ' Segni particolari: ' + a.segni + '.' : '');
 }
-const charRefs = c => [...new Set([c.face, c.views?.primo_piano, c.views?.fronte, c.views?.trequarti, c.views?.profilo, c.views?.retro].filter(Boolean))];
+/* Quali immagini del personaggio mandare: quelle scelte a mano, altrimenti in base alla scena */
+function refKeys(c, ch, max = 4) {
+  const v = ch?.views || {}, has = k => k === 'primo_piano' ? v[k] || ch?.face : v[k];
+  if (c.refs?.some(has)) return c.refs.filter(has).slice(0, 6);
+  const t = [c.desc, c.final].join(' ').toLowerCase(), more = [];
+  if (c.type === 'video' && (c.speech || c.audio) || /sorri[ds]|\brid[eo]|risata|smil|laugh/.test(t)) more.push('sorriso');
+  if (/di spalle|da dietro|schiena|giravolta|\bretro\b|from behind|back view|her back|his back|turns? around|\bspin/.test(t)) more.push('retro');
+  if (/profilo|si (gira|volta)|girando|girarsi|cammin|specchio|\bturn|profile|walk|mirror/.test(t)) more.push('profilo');
+  const m = more.filter(has), base = ['primo_piano', 'fronte'].filter(has);
+  return [...base, ...m.slice(0, 2), ...(m.length < 2 && has('trequarti') ? ['trequarti'] : [])].slice(0, max).sort((a, b) => VIEWS.findIndex(x => x[0] === a) - VIEWS.findIndex(x => x[0] === b));
+}
+const refPath = (ch, k) => ch.views?.[k] || ch.face;
 
 function vCharacters() {
   const all = Object.values(S.docs.character).sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -144,13 +160,14 @@ function vCharacters() {
 const helpRow = c => `<div class="row" style="margin-top:12px"><button class="alt" data-act="help" ${S.keys.claude ? '' : 'disabled'}>Scrivilo con Claude</button>${c.before ? '<button class="text" data-act="undoPrompt">Rimetti il testo di prima</button>' : ''}</div>`;
 const keyNote = k => S.keys[k] ? '' : `<p class="note">${{ higgsfield: 'Per generare immagini e video manca la chiave di Higgsfield.', elevenlabs: 'Per le voci manca la chiave di ElevenLabs.', claude: 'Per scrivere e rivedere i prompt manca la chiave di Claude.' }[k]} Trovi i passaggi in <a href="#impostazioni">Conti</a>.</p>`;
 
-const nextView = id => VIEWS.find(([k]) => !D('character', id).views?.[k] && !jobsOf('character', id, k).some(j => running(j) || j.results.length));
+// ancora da fare; finché il volto neutro non è approvato c'è solo quello
+const todo = id => { const c = D('character', id), l = VIEWS.filter(([k]) => !c.views?.[k] && !jobsOf('character', id, k).some(j => running(j) || j.results.length)); return c.views?.primo_piano ? l : l.filter(v => v[0] === 'primo_piano'); };
 function vCharacter(id) {
   const c = D('character', id); if (!c) return go('#personaggi');
   const prop = jobsOf('character', id, 'proposta'), mode = c.mode || 'guidato', views = c.views || {}, done = VIEWS.filter(v => views[v[0]]).length;
   view.innerHTML = `<a href="#personaggi" class="back">Tutti i personaggi</a>
   <h1>${esc(c.name || 'Nuovo personaggio')}</h1><p class="soft">${c.ok ? 'Pronto da usare.' : 'Ogni modifica si salva da sola.'}</p>
-  <div class="steps">${[['s-desc', 'Descrizione', prop.length || c.face], ['s-volto', 'Volto', c.face], ['s-viste', 'Angolazioni', views.fronte], ['s-voce', 'Voce', c.voice], ['s-nome', 'Nome', c.ok]].map(([a, t, ok]) => `<a href="#" data-act="jump" data-arg="${a}" class="${ok ? 'ok' : ''}">${t}</a>`).join('')}</div>
+  <div class="steps">${[['s-desc', 'Descrizione', prop.length || c.face], ['s-volto', 'Volto', c.face], ['s-viste', 'Riferimenti', views.primo_piano && views.fronte], ['s-voce', 'Voce', c.voice], ['s-nome', 'Nome', c.ok]].map(([a, t, ok]) => `<a href="#" data-act="jump" data-arg="${a}" class="${ok ? 'ok' : ''}">${t}</a>`).join('')}</div>
   <div class="cols"><div><section id="s-desc"><header><h2>Descrivilo</h2></header>
     ${seg('mode', [['guidato', 'Con le domande'], ['libero', 'Scrivo io']], mode)}
     ${mode === 'guidato' ? `<div class="two">${ASK.map(([k, t, o]) => `<div><label for="a-${k}">${t}</label><select id="a-${k}" data-f="answers.${k}">${opt([['', 'Scegli'], ...o], c.answers?.[k])}</select></div>`).join('')}</div>
@@ -164,11 +181,11 @@ function vCharacter(id) {
     <div class="film">${prop.map(j => jobShot(j, c.face, 'face')).join('') || '<div class="shot"><span class="ph"><span class="fill">Qui arrivano le proposte</span></span></div>'}</div>
     <div class="row"><button class="go" data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button> <button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button></div>
   </section>
-  <section id="s-viste" class="${c.face ? '' : 'off'}"><header><h2>Angolazioni</h2><span class="soft small">${done} di ${VIEWS.length} approvate</span></header>
-    <p class="soft small">Più viste approvi, più il personaggio resta uguale nei video. Le prime quattro sono le più utili.</p>
-    <div class="film">${VIEWS.map(([k, t]) => { const l = jobsOf('character', id, k), last = l[0]; return views[k] ? shot('view', k, media(views[k]), t, 'Approvata', true) : last ? (running(last) ? jobShot(last) : shot('view', k, last.status === 'failed' ? '<span class="fill">Non riuscita</span>' : media(last.results[0]), t, 'Da approvare')) : shot('view', k, '<span class="fill">Da creare</span>', t, '', false, 'new'); }).join('')}</div>
-    <div class="row"><button data-act="allViews" ${c.face && VIEWS.some(([k]) => !views[k] && !jobsOf('character', id, k).length) ? '' : 'disabled'}>Crea quelle mancanti</button>
-    ${nextView(id) ? `<button class="alt" data-act="gpt" data-arg="${nextView(id)[0]}" ${c.face ? '' : 'disabled'}>Con ChatGPT: ${nextView(id)[1].toLowerCase()}</button>` : ''}</div>
+  <section id="s-viste" class="${c.face ? '' : 'off'}"><header><h2>Immagini di riferimento</h2><span class="soft small">${done} di ${VIEWS.length} approvate</span></header>
+    <p class="soft small">Si parte dal volto neutro: approvalo e le altre nascono da lì. Poi l'app manda ai motori solo quelle che servono alla scena.</p>
+    <div class="film">${VIEWS.map(([k, t, , when]) => { const l = jobsOf('character', id, k), last = l[0]; return views[k] ? shot('view', k, media(views[k]), t, 'Approvata', true) : last ? (running(last) ? jobShot(last) : shot('view', k, last.status === 'failed' ? '<span class="fill">Non riuscita</span>' : media(last.results[0]), t, 'Da approvare')) : shot('view', k, '<span class="fill">Da creare</span>', t, when, false, 'new'); }).join('')}</div>
+    <div class="row">${!views.primo_piano && jobsOf('character', id, 'primo_piano').some(j => j.results.length) ? '<button data-act="view" data-arg="primo_piano">Guarda e approva il volto neutro</button>'
+      : `<button data-act="allViews" ${c.face && todo(id).length ? '' : 'disabled'}>${views.primo_piano ? 'Crea quelle mancanti' : 'Crea il volto neutro'}</button>${todo(id)[0] ? `<button class="alt" data-act="gpt" data-arg="${todo(id)[0][0]}" ${c.face ? '' : 'disabled'}>Con ChatGPT: ${todo(id)[0][1].toLowerCase()}</button>` : ''}`}</div>
     <p class="soft small" style="margin-top:12px">Con ChatGPT le fai una alla volta: riportata la prima, il pulsante passa alla successiva. Per farne una precisa o rifarla, toccala.</p>
   </section>
   <section id="s-voce"><header><h2>Voce</h2></header>${keyNote('elevenlabs')}
@@ -208,7 +225,7 @@ function vCreateList() {
 }
 function vContent(id) {
   const c = D('content', id); if (!c) return go('#crea');
-  const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), jobs = jobsOf('content', id), ready = c.character && c.items?.length && (c.desc || '').trim();
+  const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), used = ch ? refKeys(c, ch) : [], jobs = jobsOf('content', id), ready = c.character && c.items?.length && (c.desc || '').trim();
   view.innerHTML = `<a href="#crea" class="back">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
   <section><header><h2>Chi</h2></header><div class="list">${chars.map(d => `<button class="pick" data-act="pickChar" data-arg="${d.id}" aria-pressed="${c.character === d.id}"><img src="${esc(S.urls[d.data.face])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}${d.data.voice ? ', con voce' : ''}</span></button>`).join('') || '<p>Serve prima un personaggio con un volto scelto.</p><a class="button alt" href="#personaggi">Vai ai personaggi</a>'}</div></section>
   <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[d.data.photos[0]])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
@@ -230,7 +247,8 @@ function vContent(id) {
     <label for="final">Prompt che verrà usato</label><textarea id="final" data-f="final" placeholder="Scegli una variante, oppure scrivi qui">${esc(c.final)}</textarea>
     <button class="text" data-act="useMine">Usa la mia descrizione così com'è</button>
   </section>
-  <section class="${ready ? '' : 'off'}"><header><h2>Genera</h2></header><button class="wide go" data-act="launch" ${ready && (S.keys.higgsfield || (S.keys.openai && !video)) ? '' : 'disabled'}>Vedi il costo e genera</button>
+  <section class="${ready ? '' : 'off'}"><header><h2>Genera</h2></header>${ch ? `<p class="soft small">Immagini del personaggio che verranno inviate${c.refs ? ', scelte da te' : ', scelte in base alla scena'}. Tocca per cambiarle: di solito ne bastano 3 o 4.</p>
+    <div class="chips">${VIEWS.filter(([k]) => ch.views?.[k] || k === 'primo_piano').map(([k, t]) => `<button class="alt" data-act="pickRef" data-arg="${k}" aria-pressed="${used.includes(k)}">${t}</button>`).join('')}</div><div class="row" style="margin-bottom:14px">${c.refs ? '<button class="text" data-act="autoRefs">Torna alla scelta automatica</button>' : ''}</div>` : ''}<button class="wide go" data-act="launch" ${ready && (S.keys.higgsfield || (S.keys.openai && !video)) ? '' : 'disabled'}>Vedi il costo e genera</button>
     ${video ? '' : `<button class="alt wide" style="margin-top:10px" data-act="gpt" data-arg="risultato" ${ready ? '' : 'disabled'}>Crea con ChatGPT</button>`}
     ${jobs.length ? `<div class="film">${jobs.map(j => jobShot(j)).join('')}</div>` : ''}
     <div class="row" style="margin-top:12px"><button class="alt" data-act="dupContent">Duplica per cambiare qualcosa</button><button class="text danger" data-act="delete" data-arg="content">Elimina</button></div></section>`;
@@ -313,11 +331,14 @@ function faceJob(c) {
   if (!text || (!free && !c.answers?.genere)) { toast(free ? 'Scrivi prima il prompt.' : 'Scegli almeno la persona e, se vuoi, il resto.'); return null; }
   return { ...jobBase('image'), refs: [], aspect: '3:4', prompt: `${text} Ritratto a mezzo busto, frontale, sguardo in camera. ${LOOK}` };
 }
-const viewJob = (c, k, extra) => ({ slot: k, job: { ...jobBase('image'), refs: [...new Set([c.face, c.views?.primo_piano, k === 'retro' || k === 'basso' ? c.views?.fronte : null].filter(Boolean))], aspect: k === 'primo_piano' ? '3:4' : '9:16', prompt: `La stessa identica persona delle immagini di riferimento: stesso viso, stessi capelli, stessa corporatura, stessa carnagione. Nuova inquadratura: ${VIEWS.find(v => v[0] === k)[2]}. ${LOOK}${extra ? ' ' + extra : ''}` } });
+function viewJob(c, k, extra) {
+  const v = c.views || {}, base = v.primo_piano, refs = { primo_piano: [c.face], profilo: [base, v.trequarti || c.face], retro: [v.fronte, base] }[k] || [base, c.face];
+  return { slot: k, job: { ...jobBase('image'), refs: [...new Set(refs.filter(Boolean))], aspect: k === 'fronte' || k === 'retro' ? '9:16' : '3:4', prompt: `La stessa identica persona delle immagini di riferimento: stessi tratti del viso, stessi nei, stessi capelli, stessa corporatura, stessa carnagione. Cambiano solo inquadratura ed espressione: ${VIEWS.find(x => x[0] === k)[2]}. ${LOOK}${extra ? ' ' + extra : ''}` } };
+}
 
 function contentJob(c, faces = 4) {
-  const ch = D('character', c.character), who = charRefs(ch).slice(0, faces), its = c.items.map(i => D('item', i)).filter(Boolean), video = c.type === 'video';
-  const refs = [...who], lines = [`Reference images 1${who.length > 1 ? '-' + who.length : ''}: the same adult person. Keep face, hair, skin and body identical.`];
+  const ch = D('character', c.character), keys = refKeys(c, ch, faces), who = keys.map(k => refPath(ch, k)), its = c.items.map(i => D('item', i)).filter(Boolean), video = c.type === 'video';
+  const refs = [...who], lines = [`Reference images 1${who.length > 1 ? '-' + who.length : ''}: the same adult person. ${keys.map((k, i) => `Image ${i + 1}: ${VIEWS.find(v => v[0] === k)[4]}.`).join(' ')} Keep face, hair, skin and body identical to these images; do not blend their expressions.`];
   its.forEach(it => { const ph = it.photos.slice(0, Math.max(1, Math.floor((10 - who.length) / its.length))).slice(0, 10 - refs.length); if (!ph.length) return; const a = refs.length + 1; refs.push(...ph); lines.push(`Reference images ${a}${ph.length > 1 ? '-' + refs.length : ''}: product "${it.name || it.cat || 'item'}" (${it.cat || 'item'}). Reproduce it exactly: cut, color, fabric, seams, logo.${it.note ? ' Details: ' + it.note + '.' : ''}`); });
   let p = lines.join('\n') + '\n\n' + (c.final || c.desc).trim() + '\n\nPhotorealistic, natural skin texture, real fabric behaviour, natural light.';
   if (video) p += c.audio ? ' The person speaks to camera using exactly the voice and words of the reference audio, in Italian, with accurate lip sync.' : ' Nobody speaks.';
@@ -414,16 +435,16 @@ const A = {
   async gpt(slot) {
     const { kind, id } = cur, c = D(kind, id), extra = $('#fix')?.value.trim();
     if (kind === 'character' && slot !== 'proposta' && !c.face) return toast('Scegli prima il volto.');
-    const job = kind === 'content' ? contentJob(c, 2).job : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
+    const job = kind === 'content' ? contentJob(c, 3).job : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
     const refs = job.refs, n = refs.length, what = VIEWS.find(v => v[0] === slot);
     const prompt = !n ? `Crea un'immagine in formato ${job.aspect}.\n\n${job.prompt}` : [
       `Ti allego una foto${n > 1 ? ` con ${n} riquadri numerati` : ''}. Se in questo messaggio non vedi nessuna foto allegata, non creare niente e chiedimela.`,
       `Crea un'immagine in formato ${job.aspect} partendo dalla foto: la persona deve restare esattamente la stessa. Tieni identici forma del viso, occhi, naso, bocca, sopracciglia, nei, attaccatura e volume dei capelli, età, corporatura e carnagione. Non abbellirla, non ringiovanirla e non reinterpretarla.`,
       n > 1 ? 'I riquadri servono solo da riferimento: il risultato è una sola foto, senza riquadri e senza numeri.' : '',
-      what ? `Cambia solo l'inquadratura: ${what[2]}. ${LOOK}${extra ? ' ' + extra : ''}` : job.prompt].filter(Boolean).join('\n\n');
+      what ? `Cambia solo inquadratura ed espressione: ${what[2]}. ${LOOK}${extra ? ' ' + extra : ''}` : job.prompt].filter(Boolean).join('\n\n');
     const g = G = { slot, kind, id, prompt, refs, url: 'https://chatgpt.com/?' + (n ? '' : 'hints=picture_v2&') + 'q=' + encodeURIComponent(prompt) };
     const step = (k, t, b) => `<div class="note"><b>${k}. ${t}</b>${b}</div>`, row = b => `<div class="row" style="margin-top:10px">${b}</div>`, copy = '<button class="alt" data-act="gptCopy">Copia il prompt</button>';
-    open(`<h2>Crea con ChatGPT</h2>${what ? `<p style="margin-top:8px"><b>Angolazione: ${what[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
+    open(`<h2>Crea con ChatGPT</h2>${what ? `<p style="margin-top:8px"><b>Immagine: ${what[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
       ${!n ? step(1, 'Invia il prompt', row(`<button class="go" data-act="gptOpen">Apri ChatGPT</button>${copy}`))
         : step(1, 'Porta la foto in ChatGPT', `<div class="carry"><span id="gprev"></span><p>${phone ? 'Scegli ChatGPT dall\'elenco. Prima di inviare controlla che la foto ci sia; se manca il testo, incollalo: è già copiato.' : 'La foto viene copiata e il prompt è già scritto. In ChatGPT clicca nella casella, premi <b>Ctrl+V</b>, aspetta di vedere la foto e poi invia. Se il testo è partito da solo, ChatGPT ti chiede la foto: incollala nella risposta.'}</p></div><p class="small"><b>Senza la foto ChatGPT inventa un\'altra persona.</b></p>${row(`${phone ? '<button class="go" data-act="gptShare">Condividi con ChatGPT</button>' : '<button class="go" data-act="gptOpen">Copia la foto e apri ChatGPT</button>'}<button class="alt" data-act="gptSave">Scarica la foto</button>${copy}`)}`)}
       ${step(2, 'Riporta qui l\'immagine', row('<button data-act="gptPick">Scegli il file</button><button class="alt" data-act="gptPaste">Incolla</button>'))}</div>
@@ -469,18 +490,19 @@ const A = {
     const id = cur.id, c = D('character', id), [jid, p] = arg.split('|');
     open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button data-act="setFace" data-arg="${esc(p)}" ${c.face === p ? 'disabled' : ''}>${c.face === p ? 'È il volto scelto' : 'Usa questo volto'}</button><button class="alt" data-act="close">Chiudi</button>${c.face === p ? '' : `<button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button>`}</div>`);
   },
-  async setFace(p) { const c = D('character', cur.id), had = Object.keys(c.views || {}).length; close(); if (had && !await ask('Cambi volto?', 'Le angolazioni approvate mostrano il volto di prima: verranno tolte e dovrai rifarle.', 'Cambia volto')) return; c.face = p; c.views = {}; c.ok = false; save('character', cur.id); route(); },
+  async setFace(p) { const c = D('character', cur.id), had = Object.keys(c.views || {}).length; close(); if (had && !await ask('Cambi volto?', 'Le immagini approvate mostrano il volto di prima: verranno tolte e dovrai rifarle.', 'Cambia volto')) return; c.face = p; c.views = {}; c.ok = false; save('character', cur.id); route(); },
   view(k, show) {
     const c = D('character', cur.id), l = jobsOf('character', cur.id, k), all = l.flatMap(j => j.results), p = show || c.views?.[k] || all[0], bad = l[0]?.status === 'failed' && l[0].error;
     if (!c.face) return toast('Scegli prima il volto.');
+    if (!p) { if (k !== 'primo_piano' && !c.views?.primo_piano) return toast('Prima approva il volto neutro: le altre nascono da lì.'); }
     open(`<h2>${esc(VIEWS.find(v => v[0] === k)[1])}</h2>${p ? `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">` : ''}${bad ? `<p class="err">${esc(bad)}</p>` : ''}
     ${p ? `<div class="row"><button data-act="okView" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli l\'approvazione' : 'Approva'}</button></div>` : ''}
     ${all.length > 1 ? `<div class="film">${all.map(x => shot('okView', k + '|' + x, media(x), '', '', c.views?.[k] === x)).join('')}</div>` : ''}
     <label for="fix">Cosa vuoi cambiare (facoltativo)</label><textarea id="fix" style="min-height:70px" placeholder="Capelli dietro le spalle, sguardo più rilassato"></textarea><div class="row" style="margin-top:10px"><button class="alt" data-act="redoView" data-arg="${k}">${p ? 'Rifai' : 'Crea'}</button><button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
   },
-  okView(arg) { const [k, p] = arg.split('|'), c = D('character', cur.id); (c.views ||= {})[k] === p ? delete c.views[k] : c.views[k] = p; save('character', cur.id); close(); route(); },
+  okView(arg) { const [k, p] = arg.split('|'), c = D('character', cur.id); (c.views ||= {})[k] === p ? delete c.views[k] : c.views[k] = p; save('character', cur.id); close(); route(); if (k === 'primo_piano' && c.views[k]) toast('Volto neutro approvato: ora puoi creare le altre.'); },
   redoView(k) { const t = $('#fix').value.trim(); return launch([viewJob(D('character', cur.id), k, t)], 'character', cur.id, VIEWS.find(v => v[0] === k)[1]); },
-  allViews() { const c = D('character', cur.id), l = VIEWS.filter(([k]) => !c.views?.[k] && !jobsOf('character', cur.id, k).length).map(([k]) => viewJob(c, k)); return launch(l, 'character', cur.id, l.length === 1 ? 'Una angolazione' : l.length + ' angolazioni'); },
+  allViews() { const c = D('character', cur.id), l = todo(cur.id).map(([k]) => viewJob(c, k)); return launch(l, 'character', cur.id, !c.views?.primo_piano ? 'Volto neutro' : l.length === 1 ? 'Una immagine' : l.length + ' immagini'); },
   async voices() {
     open('<h2>Voci</h2><p>Leggo le tue voci…</p>'); S.voices ||= (await api('voices')).voices;
     open(`<h2>Le tue voci</h2><p class="small soft" style="margin-top:6px">Per averne altre, aggiungile alle tue voci su ElevenLabs.</p><div class="list">${S.voices.map((v, i) => `<div class="note"><b>${esc(v.name)}</b> <span class="small soft">${esc(v.labels.join(', '))}</span>${/^https:\/\//.test(v.preview || '') ? `<audio controls preload="none" src="${esc(v.preview)}"></audio>` : ''}<button class="alt" data-act="useVoice" data-arg="${i}">Usa questa</button></div>`).join('') || '<p>Non ci sono voci nel tuo account.</p>'}</div>`);
@@ -490,7 +512,7 @@ const A = {
   async makeVoice() { const d = $('#vd').value.trim(), c = D('character', cur.id); c.voiceDesc = d; save('character', cur.id); $('#vprev').textContent = 'Creo le voci…'; const r = await api('voice_design', { description: d }); S.previews = r.previews; $('#vprev').innerHTML = r.previews.map((p, i) => `<div class="note"><audio controls src="data:${esc(p.type || 'audio/mpeg')};base64,${esc(p.audio)}"></audio><button class="alt" data-act="keepVoice" data-arg="${i}">Salva questa</button></div>`).join(''); },
   async keepVoice(i) { const c = D('character', cur.id), r = await api('voice_save', { generated_id: S.previews[i].id, description: c.voiceDesc, name: 'Voce di ' + (c.name || 'personaggio') }); c.voice = { id: r.id, name: r.name || 'Voce di ' + (c.name || 'personaggio') }; S.voices = null; save('character', cur.id); close(); route(); toast('Voce salvata.'); },
   async tryVoice() { const id = cur.id, c = D('character', id), r = await api('tts', { kind: 'character', id, voice: c.voice.id, text: $('#try').value }); await loadUrls([r.path]); c.tryAudio = r.path; save('character', id); route(); },
-  confirmChar() { const c = D('character', cur.id); if (c.ok) { c.ok = false; save('character', cur.id); return route(); } if (!c.name?.trim()) { $('#name').focus(); return toast('Dai un nome al personaggio.'); } if (!c.face) return toast('Scegli prima il volto.'); if (!c.views?.fronte) return toast('Approva almeno la figura intera: serve per vestirlo bene.'); c.ok = true; save('character', cur.id, true); go('#personaggi'); toast(c.name + ' è pronto da usare.'); },
+  confirmChar() { const c = D('character', cur.id); if (c.ok) { c.ok = false; save('character', cur.id); return route(); } if (!c.name?.trim()) { $('#name').focus(); return toast('Dai un nome al personaggio.'); } if (!c.face) return toast('Scegli prima il volto.'); if (!c.views?.primo_piano || !c.views?.fronte) return toast('Approva almeno volto neutro e figura intera.'); c.ok = true; save('character', cur.id, true); go('#personaggi'); toast(c.name + ' è pronto da usare.'); },
   async dupChar() { const c = structuredClone(D('character', cur.id)), to = uid(); const r = await api('copy', { to, paths: pathsIn(c) }); let t = JSON.stringify(c); for (const p of pathsIn(c)) if (r.map[p]) t = t.replaceAll(p, r.map[p]); const n = JSON.parse(t); n.name = (c.name || 'Personaggio') + ' copia'; n.ok = false; S.docs.character[to] = { id: to, kind: 'character', data: n, created_at: new Date().toISOString() }; await loadUrls(Object.values(r.map)); save('character', to, true); go('#personaggio-' + to); toast('Copia creata: cambia quello che vuoi.'); },
   dupContent() { const c = structuredClone(D('content', cur.id)); delete c.audio; delete c.audioSec; go('#contenuto-' + create('content', c)); toast('Copia creata.'); },
   async delete(kind) {
@@ -505,7 +527,9 @@ const A = {
   photo(i) { const c = D('item', cur.id), p = c.photos[i]; open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button class="alt" data-act="close">Chiudi</button>${+i ? `<button class="alt" data-act="firstPhoto" data-arg="${i}">Metti per prima</button>` : ''}<button class="text danger" data-act="delPhoto" data-arg="${i}">Togli</button></div>`); },
   firstPhoto(i) { const c = D('item', cur.id); c.photos.unshift(...c.photos.splice(i, 1)); save('item', cur.id); close(); route(); },
   delPhoto(i) { const c = D('item', cur.id); c.photos.splice(i, 1); save('item', cur.id); close(); route(); },
-  pickChar(id) { const c = D('content', cur.id); if (c.character !== id) { c.character = id; delete c.audio; } save('content', cur.id); route(); },
+  pickChar(id) { const c = D('content', cur.id); if (c.character !== id) { c.character = id; delete c.audio; delete c.refs; } save('content', cur.id); route(); },
+  pickRef(k) { const c = D('content', cur.id), l = refKeys(c, D('character', c.character)), n = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; if (!n.length) return toast('Serve almeno un\'immagine del personaggio.'); c.refs = VIEWS.map(v => v[0]).filter(x => n.includes(x)); save('content', cur.id); route(); },
+  autoRefs() { const c = D('content', cur.id); delete c.refs; save('content', cur.id); route(); },
   pickItem(id) { const c = D('content', cur.id), i = (c.items ||= []).indexOf(id); if (i < 0 && c.items.length >= 5) return toast('Massimo 5 articoli per contenuto.'); i < 0 ? c.items.push(id) : c.items.splice(i, 1); save('content', cur.id); route(); },
   async tts() { const id = cur.id, c = D('content', id), v = D('character', c.character).voice; if (!c.speech?.trim()) return toast('Scrivi cosa deve dire.'); const r = await api('tts', { kind: 'content', id, voice: v.id, text: c.speech }); await loadUrls([r.path]); c.audio = r.path; c.audioSec = r.seconds; const need = Math.ceil(r.seconds + 1); if ((c.duration || 5) < need) { c.duration = [4, 5, 6, 8, 10, 12, 15, 20, 30].find(n => n >= need) || 30; toast(`Ho portato il video a ${c.duration} secondi per farci stare la voce.`); } save('content', id); route(); },
   noAudio() { const c = D('content', cur.id); delete c.audio; delete c.audioSec; save('content', cur.id); route(); },
@@ -513,7 +537,7 @@ const A = {
     const id = cur.id, c = D('content', id), ch = D('character', c.character), its = c.items.map(i => D('item', i)).filter(Boolean);
     toast('Leggo prompt e foto…');
     const text = [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}`, ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.note || ''}`), c.type === 'video' && c.speech ? `Battuta detta in camera${c.audio ? `, audio di ${(+c.audioSec).toFixed(1)} secondi` : ''}: "${c.speech}"` : '', `Le immagini allegate sono, in ordine: il personaggio, poi gli articoli.`, `Richiesta dell'utente: ${c.desc}`].filter(Boolean).join('\n');
-    const r = await api('review', { id: uid(), target_id: id, text, refs: [ch.views?.fronte || ch.face, ...its.map(i => i.photos[0])] });
+    const r = await api('review', { id: uid(), target_id: id, text, refs: [refPath(ch, 'primo_piano'), ch.views?.fronte, ...its.map(i => i.photos[0])].filter(Boolean) });
     c.review = r; c.variant = null; save('content', id); refresh(); toast('Revisione pronta.');
   },
   variant(i) { const c = D('content', cur.id); c.variant = +i; c.final = c.review.varianti[i].prompt; save('content', cur.id); route(); },
