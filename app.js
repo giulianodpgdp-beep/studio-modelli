@@ -346,14 +346,51 @@ function vGallery() {
 }
 
 /* ---------- conti ---------- */
+const monthOf = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }).slice(0, 7);
+const monthName = m => { const t = new Date(m + '-15').toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); return t[0].toUpperCase() + t.slice(1); };
+const money = n => (n && n < .1 ? n.toFixed(3) : n.toFixed(2)).replace('.', ',') + ' $';
+/* A cosa è servita ogni spesa */
+function costInfo(x) {
+  const t = x.target_kind, name = D(t, x.target_id)?.name, view = VIEWS.find(v => v[0] === x.slot)?.[1], side = SIDES.find(v => v[0] === x.slot)?.[1];
+  if (x.type === 'review') return { group: 'Testi e controlli con Claude', what: { controllo: 'Controllo delle immagini', revisione: 'Revisione del prompt', 'aiuto voce': 'Descrizione della voce', aiuto: 'Descrizione scritta insieme' }[x.slot] || (t === 'content' ? 'Testo o revisione del contenuto' : 'Testo o controllo'), name };
+  if (t === 'character') return { group: 'Personaggi', what: x.slot === 'proposta' ? 'Proposta di volto' : view || 'Immagine del personaggio', name };
+  if (t === 'scene') return { group: 'Scenari', what: x.slot === 'proposta' ? 'Proposta di scenario' : side || 'Immagine dello scenario', name };
+  const its = (D('content', x.target_id)?.items || []).map(i => D('item', i)?.name).filter(Boolean).join(', ');
+  return x.type === 'video' ? { group: 'Video', what: `Video di ${x.duration || '?'} secondi${x.resolution ? ', ' + x.resolution : ''}`, name: its } : { group: 'Foto con la merce', what: 'Foto', name: its };
+}
+const SERVICE = { higgsfield: 'Higgsfield', claude: 'Claude', openai: 'OpenAI', elevenlabs: 'ElevenLabs' };
+/* Canone ElevenLabs del mese: 1 $ il primo mese, poi 6 $; si può correggere */
+const EL_START = '2026-12', elFee = m => set().elFees?.[m] ?? (m < EL_START ? 0 : m === EL_START ? 1 : 6);
+/* Higgsfield e Claude non fanno leggere il saldo: si parte da quello letto sul sito e si tolgono le spese fatte dopo */
+const balanceOf = k => set().balances?.[k] || (k === 'higgsfield' ? { usd: 5, at: '2026-12-27T10:30:00Z' } : null);
+function leftOf(k) { const b = balanceOf(k); return b ? { ...b, left: b.usd - S.costs.rows.filter(x => x.provider === k && x.created_at > b.at).reduce((t, x) => t + x.cost_usd, 0) } : null; }
+let costMonth = null, costAll = false;
+function vCosts() {
+  const C = S.costs; if (!C) return '<p class="soft">Leggo le spese…</p>'; if (C.error) return `<p class="err">${esc(C.error)}</p>`;
+  const paid = C.rows.filter(x => x.cost_usd > 0), now = monthOf(new Date()), months = [...new Set([now, ...paid.map(x => monthOf(x.created_at))])], m = months.includes(costMonth) ? costMonth : now, gen = paid.filter(x => monthOf(x.created_at) === m).map(x => ({ ...x, ...costInfo(x) })), fee = elFee(m), rows = fee ? [...gen, { provider: 'elevenlabs', model: 'Abbonamento', cost_usd: fee, group: 'Voce', what: 'Abbonamento ElevenLabs', fee: true }] : gen, tot = rows.reduce((t, x) => t + x.cost_usd, 0), used = gen.reduce((t, x) => t + x.cost_usd, 0), cap = set().cap ?? 60;
+  const sum = f => Object.entries(rows.reduce((o, x) => { const g = o[f(x)] ||= { n: 0, usd: 0 }; g.n++; g.usd += x.cost_usd; return o; }, {})).sort((a, b) => b[1].usd - a[1].usd);
+  const bars = l => l.map(([k, g]) => `<div class="cost"><div><b>${esc(k)}</b><span>${money(g.usd)}</span></div><div class="meter"><i style="width:${tot ? Math.max(2, g.usd / tot * 100) : 0}%"></i></div><small class="soft">${g.n} ${g.n === 1 ? 'volta' : 'volte'}, ${tot ? Math.round(g.usd / tot * 100) : 0}% del totale</small></div>`).join('');
+  const show = costAll ? gen : gen.slice(0, 15), days = {}; show.forEach(x => (days[new Date(x.created_at).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long' })] ||= []).push(x));
+  const by = k => rows.filter(x => x.provider === k).reduce((t, x) => t + x.cost_usd, 0), v = C.voice, day = d => new Date(d).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' });
+  const card = (k, site) => { const l = leftOf(k); return `<div class="note plan"><div><b>${SERVICE[k]}</b><span>speso ${money(by(k))}</span></div><div class="left ${l && l.left < 1 ? 'err' : ''}">${l ? money(Math.max(0, l.left)) : 'Da impostare'}</div><small class="soft">${l ? `rimasti, calcolati dal saldo di ${money(l.usd)} del ${day(l.at)}` : 'Scrivi il saldo che leggi sul sito: da lì l\'app toglie ogni spesa.'}</small>
+    <details${l ? '' : ' open'}><summary>Aggiorna il saldo</summary><label for="bal-${k}">Saldo letto sul sito, in dollari</label><input id="bal-${k}" data-bal="${k}" inputmode="decimal" placeholder="5,00"><p class="small" style="margin:8px 0 0"><a href="${site}" target="_blank" rel="noopener">Apri la pagina del saldo</a></p></details></div>`; };
+  return `${months.length > 1 ? `<label for="cmonth">Mese</label><select id="cmonth">${opt(months.map(x => [x, monthName(x)]), m)}</select>` : ''}
+    <section><header><h2>Totale di ${monthName(m).toLowerCase()}</h2></header><div class="big">${tot.toFixed(2).replace('.', ',')} $</div><p class="small soft" style="margin-top:10px">Comprende immagini, video, testi di Claude e abbonamento ElevenLabs. IVA esclusa.</p></section>
+    <section><header><h2>Quanto ti resta</h2></header><div class="list">${card('higgsfield', 'https://open.higgsfield.ai/billing')}${card('claude', 'https://platform.claude.com/settings/billing')}
+      <div class="note plan"><div><b>ElevenLabs${v?.tier ? ', ' + esc(v.tier[0].toUpperCase() + v.tier.slice(1)) : ''}</b><span>speso ${money(fee)}</span></div>${v ? `<div class="left ${v.limit - v.used < 1500 ? 'err' : ''}">${(v.limit - v.used).toLocaleString('it-IT', { useGrouping: 'always' })} crediti</div><small class="soft">rimasti su ${v.limit.toLocaleString('it-IT', { useGrouping: 'always' })}${v.reset ? `, si rinnovano il ${day(v.reset * 1000)}` : ''}${v.next != null ? `. Prossimo addebito ${v.next.toFixed(2).replace('.', ',')} ${v.currency === 'usd' ? '$' : esc(v.currency.toUpperCase())}` : ''}</small>` : '<div class="left">Da collegare</div><small class="soft">Per leggere i crediti rimasti attiva sulla chiave di ElevenLabs il permesso di lettura dell\'utente (User).</small>'}
+      <details><summary>Correggi il canone del mese</summary><label for="elfee">Pagato in ${monthName(m).toLowerCase()}, in dollari</label><input id="elfee" data-fee="${m}" inputmode="decimal" value="${String(fee).replace('.', ',')}"></details></div></div>
+      ${m === now ? `<p class="small soft">Tetto che ti sei dato per generazioni e testi: ${money(used)} su ${money(cap)}, restano ${money(Math.max(0, cap - used))}.</p>` : ''}</section>
+    <section><header><h2>Come li hai spesi</h2></header>${rows.length ? `${bars(sum(x => x.group))}<h3>Ogni spesa</h3>${fee ? `<div class="line"><span><b>Abbonamento ElevenLabs</b><small class="soft">Canone di ${monthName(m).toLowerCase()}</small></span><span>${money(fee)}</span></div>` : ''}${Object.entries(days).map(([d, l]) => `<p class="day">${d}<span>${money(l.reduce((t, x) => t + x.cost_usd, 0))}</span></p>${l.map(x => `<div class="line"><span><b>${esc(x.what)}</b>${x.name ? ' ' + esc(x.name) : ''}<small class="soft">${new Date(x.created_at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' })}, ${esc(x.provider === 'claude' ? 'Claude' : nameOf(x.provider === 'openai' ? 'openai' : x.model))}${x.cost_exact === false ? ', stima' : ''}</small></span><span>${money(x.cost_usd)}</span></div>`).join('')}`).join('')}
+    ${gen.length > 15 ? `<button class="alt" data-act="moreCosts" style="margin-top:14px">${costAll ? 'Mostra solo le ultime' : `Mostra tutte (${gen.length})`}</button>` : ''}` : '<p class="soft">Nessuna spesa in questo mese.</p>'}</section>`;
+}
+async function loadCosts() { try { S.costs = await api('costs'); } catch (e) { S.costs = { error: e.message }; } if (cur.kind === 'settings') { const b = $('#costs'); if (b) b.innerHTML = vCosts(); } }
 function vSettings() {
   const s = set(), cap = s.cap ?? 60, list = s.engines || [], ok = t => list.filter(e => e.type === t && e.ok).map(e => [e.id, `${e.name}${e.usd ? ` (${usd(t === 'video' ? e.usd / 5 : e.usd)}${t === 'video' ? ' al secondo' : ''})` : ''}`]);
   const sel = (f, label, t, tier) => { const cur = engine(t, tier), o = ok(t); if (t === 'image' && S.keys.openai) o.push(['openai', 'GPT Image, chiave OpenAI']); if (cur && !o.some(x => x[0] === cur)) o.push([cur, nameOf(cur) + ' (da verificare)']); return `<label for="${f}">${label}</label><select id="${f}" data-f="${f}">${opt(o, cur)}</select>`; };
   const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'aiuto e revisione dei prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['openai', 'OpenAI', 'facoltativo, immagini a consumo (per il tuo abbonamento basta il pulsante Crea con ChatGPT)', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
   view.innerHTML = `<h1>Conti</h1>
-  <section><header><h2>Spesa di questo mese</h2></header><div class="big">${usd(S.spent)}</div><div class="meter"><i class="${S.spent > cap * .8 ? 'hot' : ''}" style="width:${Math.min(100, cap ? S.spent / cap * 100 : 100)}%"></i></div>
-    <p class="small soft">Somma delle stime di immagini, video e revisioni. Il piano ElevenLabs è a parte; per il conto esatto valgono i siti dei servizi.</p>
-    <label for="cap">Tetto mensile in dollari</label><input id="cap" type="number" inputmode="decimal" min="0" max="5000" data-f="cap" data-num value="${esc(cap)}"></section>
+  <div id="costs">${vCosts()}</div>
+  <section><header><h2>Tetto mensile</h2></header><p class="small soft">Prima di superarlo l'app ti avvisa. Vale per immagini, video e testi, non per l'abbonamento della voce.</p><label for="cap">Tetto in dollari</label><input id="cap" type="number" inputmode="decimal" min="0" max="5000" data-f="cap" data-num value="${esc(cap)}"></section>
   <section><header><h2>Collegamenti</h2></header><div class="list">${K.map(([k, n, w, v, u]) => `<div class="note"><b>${n}</b>, ${w}: ${S.keys[k] ? 'collegato' : k === 'openai' ? 'non collegato' : '<b class="err">manca</b>'}${S.keys[k] ? '' : `<br><span class="small">Crea la chiave su <a href="${u}" rel="noopener" target="_blank">${u.split('/')[2]}</a> e salvala in Supabase con il nome <code>${v}</code></span>`}</div>`).join('')}</div>
     <a class="button alt" href="https://supabase.com/dashboard/project/rjvuhvrjibeutjmfccnz/functions/secrets" target="_blank" rel="noopener">Apri i Secrets di Supabase</a></section>
   <section><header><h2>Motori</h2></header><p class="soft small">La verifica chiede a Higgsfield quali modelli puoi usare e a che prezzo. È gratuita.</p>
@@ -373,7 +410,7 @@ function go(h) { if (location.hash === h) route(); else location.hash = h; }
 function route() {
   const h = location.hash.slice(1) || 'personaggi', m = h.match(/^(personaggio|articolo|contenuto|scenario)-([0-9a-f-]{36})$/), same = cur.h === h;
   cur = { h, id: m?.[2], kind: m ? { personaggio: 'character', articolo: 'item', contenuto: 'content', scenario: 'scene' }[m[1]] : h === 'impostazioni' ? 'settings' : null };
-  if (cur.kind === 'settings') cur.id = 'main';
+  if (cur.kind === 'settings') { cur.id = 'main'; if (!same) loadCosts(); }
   ({ personaggi: vCharacters, merce: vItems, studio: vScenes, crea: vCreateList, galleria: vGallery, impostazioni: vSettings }[h] || (m && { personaggio: vCharacter, articolo: vItem, contenuto: vContent, scenario: vScene }[m[1]]) || vCharacters)(cur.id);
   const tab = m ? { personaggio: 'personaggi', articolo: 'merce', contenuto: 'crea', scenario: 'studio' }[m[1]] : h;
   document.querySelectorAll('#tabs a').forEach(a => a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
@@ -753,6 +790,7 @@ const A = {
   async download(p) { const b = await (await fetch(S.urls[p])).blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'model-studio-' + p.split('/').pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
   failed(id) { open(`<h2>Non riuscita</h2><p style="margin-top:8px">${esc(S.jobs[id].error)}</p><div class="row"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${id}">Togli</button></div>`); },
   async delJob(id) { const j = S.jobs[id]; if (j.results.length && !await ask('Eliminare questo risultato?', 'Il file viene cancellato e non si può recuperare.', 'Elimina')) return; await api('remove_result', { id }); j.slot = 'eliminato'; j.results = []; close(); route(); },
+  moreCosts() { costAll = !costAll; $('#costs').innerHTML = vCosts(); },
   async engines() { toast('Chiedo a Higgsfield…'); await checkEngines(); route(); const n = set().engines.filter(e => e.ok).length; toast(n ? n + ' motori disponibili.' : 'Nessun motore ha risposto: controlla chiave e saldo.'); },
   async addModel(type) { const id = $('#xid').value.trim().replace(/^https?:\/\/[^/]+\/(models\/)?/, '').replace(/\/(playground|api-reference)$/, ''); if (!id) return; (set().extra ||= []).push({ id, name: id, type }); await A.engines(); },
   async logout() { if (Object.keys(pending).length && !await ask('Ci sono modifiche non ancora salvate', 'Se esci adesso le perdi.', 'Esci lo stesso')) return; store.set('code', null); store.set('pending', null); location.hash = ''; location.reload(); },
@@ -801,6 +839,12 @@ document.addEventListener('paste', e => {
 });
 document.addEventListener('change', async e => {
   if (e.target.id === 'gfile') { const f = [...e.target.files]; e.target.value = ''; return importImages(f).catch(err => toast(err.message)); }
+  if (e.target.dataset?.bal || e.target.dataset?.fee) {
+    const n = parseFloat(e.target.value.replace(',', '.')), { bal, fee } = e.target.dataset; if (!(n >= 0 && n < 10000)) return toast('Scrivi un importo, per esempio 5,00.');
+    if (bal) (set().balances ||= {})[bal] = { usd: n, at: new Date().toISOString() }; else (set().elFees ||= {})[fee] = n;
+    save('settings', 'main', true); $('#costs').innerHTML = vCosts(); return toast('Salvato.');
+  }
+  if (e.target.id === 'cmonth') { costMonth = e.target.value; costAll = false; $('#costs').innerHTML = vCosts(); return; }
   if (e.target.id === 'xslot') {
     const c = D('scene', cur.id), p = e.target.dataset.photo, k = e.target.value; if (!k) return; close();
     if (k === 'principale') c.image = p; else if (k === 'altro') c.more = [...(c.more || []), p]; else (c.views ||= {})[k] = p;
