@@ -269,14 +269,41 @@ function wav(pcm: ArrayBuffer, rate: number) {
   return o;
 }
 
+// Una richiesta a Claude con risposta in JSON. Dalla 5.6 lo schema non è garantito: si controlla e si riprova una volta.
+const CLAUDE = "claude-sonnet-5-6";
+const PRICE_IN = 2, PRICE_OUT = 10;
+const closed = (x: any): any => Array.isArray(x) ? x.map(closed) : x && typeof x === "object" ? { ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, closed(v)])), ...(x.type === "object" ? { additionalProperties: false } : {}) } : x;
+async function claude(b: any, kind: string, schema: any, system: string, messages: any[], valid: (o: any) => boolean, effort = "low") {
+  need("Claude", "ANTHROPIC_API_KEY");
+  let usd = 0, out: any = null, model = CLAUDE, stop = "";
+  for (let n = 0; n < 2 && !out; n++) {
+    const r = await fetch(AN + "/v1/messages", {
+      method: "POST", headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: CLAUDE, max_tokens: 12000, system, messages, output_config: { effort, format: { type: "json_schema", schema: closed(schema) } } }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if (usd) break;
+      const m = String(d?.error?.message || r.status);
+      throw new Fail(r.status === 401 ? "bad_key" : "claude", /credit balance/i.test(m) ? "Claude: credito esaurito. Ricaricalo nella Claude Console, alla voce Billing." : "Claude: " + m, 422);
+    }
+    usd += ((d.usage?.input_tokens || 0) * PRICE_IN + (d.usage?.output_tokens || 0) * PRICE_OUT) / 1e6; model = d.model || model; stop = d.stop_reason || "";
+    if (stop === "refusal") break;
+    try { const o = JSON.parse((d.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("")); if (valid(o)) out = o; } catch { /* si riprova */ }
+  }
+  await db.from("studio_jobs").insert({ id: b.id, type: "review", status: "done", provider: "claude", model, target_kind: kind, target_id: b.target_id, cost_usd: usd, finished_at: new Date().toISOString() });
+  if (!out) throw new Fail("claude", stop === "refusal" ? "Claude non ha voluto rispondere a questa richiesta: prova a scriverla in un altro modo." : "La risposta di Claude è arrivata incompleta: riprova.", 502);
+  return { out, usd };
+}
+
 const REVIEW_TOOL = {
   name: "revisione", description: "Consegna la revisione del prompt",
   input_schema: {
     type: "object", required: ["sintesi", "problemi", "varianti"],
     properties: {
       sintesi: { type: "string", description: "Una frase: il prompt va bene così o cosa manca" },
-      problemi: { type: "array", maxItems: 5, items: { type: "object", required: ["testo", "rimedio"], properties: { testo: { type: "string" }, rimedio: { type: "string" } } } },
-      varianti: { type: "array", minItems: 3, maxItems: 3, items: { type: "object", required: ["nome", "differenza", "prompt"], properties: { nome: { type: "string" }, differenza: { type: "string", description: "In italiano, una frase" }, prompt: { type: "string", description: "Prompt completo in inglese" } } } },
+      problemi: { type: "array", items: { type: "object", required: ["testo", "rimedio"], properties: { testo: { type: "string" }, rimedio: { type: "string" } } } },
+      varianti: { type: "array", items: { type: "object", required: ["nome", "differenza", "prompt"], properties: { nome: { type: "string" }, differenza: { type: "string", description: "In italiano, una frase" }, prompt: { type: "string", description: "Prompt completo in inglese" } } } },
     },
   },
 };
@@ -287,21 +314,8 @@ async function review(b: any) {
   if (!text.trim()) throw new Fail("bad", "Descrivi prima cosa vuoi.");
   const urls = await signed((b.refs || []).slice(0, 6));
   const pics = (b.refs || []).filter((p: string) => urls[p]).map((p: string) => ({ type: "image", source: { type: "url", url: urls[p] } }));
-  const r = await fetch(AN + "/v1/messages", {
-    method: "POST", headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "claude-sonnet-5-6", max_tokens: 3000, tools: [REVIEW_TOOL], tool_choice: { type: "tool", name: "revisione" },
-      system: "Sei il direttore della fotografia di uno studio di moda che produce foto e video con modelli generati da AI. Revisioni il prompt dell'utente prima della generazione. Parla in italiano semplice, breve e concreto; i prompt delle varianti scrivili in inglese. Regole: mantieni l'intenzione dell'utente; il capo deve restare identico alle foto (taglio, colore, tessuto, cuciture, logo) e non inventare dettagli che non vedi; la persona deve restare identica ai riferimenti ed è sempre adulta; niente contenuti sessuali. Specifica inquadratura, luce, ambiente, postura e, per i video, un'azione alla volta con tempi compatibili con la durata. Segnala i rischi reali: infilare un capo, mani e bottoni, scritte piccole, troppe azioni in pochi secondi, parlato troppo lungo. Per i gesti difficili proponi in almeno una variante uno stacco o un'azione più semplice. Le tre varianti devono essere davvero diverse: fedele alla richiesta, più sicura, più creativa.",
-      messages: [{ role: "user", content: [...pics, { type: "text", text }] }],
-    }),
-  });
-  const d = await r.json();
-  if (!r.ok) throw new Fail(r.status === 401 ? "bad_key" : "claude", "Claude: " + (d?.error?.message || r.status), 422);
-  const out = d.content?.find((c: any) => c.type === "tool_use")?.input;
-  if (!out?.varianti?.length) throw new Fail("claude", "La revisione è arrivata incompleta: riprova.", 502);
-  const usd = ((d.usage?.input_tokens || 0) * 3 + (d.usage?.output_tokens || 0) * 15) / 1e6;
-  await db.from("studio_jobs").insert({ id: b.id, type: "review", status: "done", provider: "claude", model: d.model, target_kind: "content", target_id: b.target_id, cost_usd: usd, finished_at: new Date().toISOString() });
-  return out;
+  const { out, usd } = await claude(b, "content", REVIEW_TOOL.input_schema, "Sei il direttore della fotografia di uno studio di moda che produce foto e video con modelli generati da AI. Revisioni il prompt dell'utente prima della generazione. Parla in italiano semplice, breve e concreto; i prompt delle varianti scrivili in inglese. Regole: mantieni l'intenzione dell'utente; il capo deve restare identico alle foto (taglio, colore, tessuto, cuciture, logo) e non inventare dettagli che non vedi; la persona deve restare identica ai riferimenti ed è sempre adulta; niente contenuti sessuali. Specifica inquadratura, luce, ambiente, postura e, per i video, un'azione alla volta con tempi compatibili con la durata. Segnala i rischi reali: infilare un capo, mani e bottoni, scritte piccole, troppe azioni in pochi secondi, parlato troppo lungo. Per i gesti difficili proponi in almeno una variante uno stacco o un'azione più semplice. Dai sempre esattamente tre varianti e al massimo cinque problemi. Le tre varianti devono essere davvero diverse: fedele alla richiesta, più sicura, più creativa.", [{ role: "user", content: [...pics, { type: "text", text }] }], (o) => Array.isArray(o?.varianti) && o.varianti.length >= 1 && o.varianti.every((v: any) => v?.prompt && v?.nome));
+  return { ...out, varianti: out.varianti.slice(0, 3) };
 }
 
 const HELP_TOOL = {
@@ -310,8 +324,8 @@ const HELP_TOOL = {
     type: "object", required: ["messaggio", "domande", "proposte"],
     properties: {
       messaggio: { type: "string", description: "Una o due frasi" },
-      domande: { type: "array", maxItems: 3, description: "Solo se la risposta cambierebbe davvero il risultato, altrimenti vuoto", items: { type: "object", required: ["domanda", "opzioni"], properties: { domanda: { type: "string" }, opzioni: { type: "array", minItems: 2, maxItems: 4, items: { type: "string", description: "Poche parole" } } } } },
-      proposte: { type: "array", minItems: 1, maxItems: 3, items: { type: "object", required: ["nome", "prompt"], properties: { nome: { type: "string", description: "Due o tre parole" }, prompt: { type: "string", description: "Testo completo in italiano, pronto da usare" }, battuta: { type: "string", description: "Solo per i video, se l'utente vuole che la persona parli" } } } },
+      domande: { type: "array", description: "Solo se la risposta cambierebbe davvero il risultato, altrimenti vuoto", items: { type: "object", required: ["domanda", "opzioni"], properties: { domanda: { type: "string" }, opzioni: { type: "array", items: { type: "string", description: "Poche parole" } } } } },
+      proposte: { type: "array", items: { type: "object", required: ["nome", "prompt"], properties: { nome: { type: "string", description: "Due o tre parole" }, prompt: { type: "string", description: "Testo completo in italiano, pronto da usare" }, battuta: { type: "string", description: "Solo per i video, se l'utente vuole che la persona parli" } } } },
     },
   },
 };
@@ -331,22 +345,8 @@ async function help(b: any) {
   const role = b.kind === "character"
     ? "Aiuti a creare il volto e il corpo di un modello o una modella che indosserà i capi in vendita. Il prompt descrive solo la persona: età, viso, pelle con le sue imperfezioni, occhi, capelli, corporatura, altezza, espressione, segni particolari. Non scrivere inquadratura, luce, sfondo o vestiti: li aggiunge l'app. Dettagli concreti e asimmetrie naturali rendono il volto credibile; evita aggettivi vuoti come bellissima o perfetta. Non copiare persone reali o famose: se l'utente ne nomina una, proponi un volto originale e dillo."
     : "Aiuti a descrivere una foto o un video in cui il personaggio indossa o mostra i capi in vendita. Il prompt descrive ambiente, luce, inquadratura, postura e azione. Non ridescrivere il volto e non inventare dettagli dei capi: li prendono dalle foto. Nei video un'azione alla volta, con tempi compatibili con la durata indicata; una battuta deve stare nella durata (circa due parole al secondo).";
-  const r = await fetch(AN + "/v1/messages", {
-    method: "POST", headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "claude-sonnet-5-6", max_tokens: 3000, tools: [HELP_TOOL], tool_choice: { type: "tool", name: "risposta" },
-      system: "Lavori in uno studio di moda che produce foto e video iperrealistici con modelli generati da AI. " + role + " Parla in italiano semplice, breve e concreto. Dai sempre almeno una proposta usabile subito, anche se fai domande. Se l'idea è aperta dai tre proposte davvero diverse; se l'utente chiede una modifica, dai una sola proposta: quella di prima con la modifica e il resto invariato. Le persone sono sempre adulte; niente contenuti sessuali.",
-      messages: [...turns, { role: "user", content: [...pics, { type: "text", text: "Situazione attuale nell'app:\n" + String(b.context || "").slice(0, 5000) + "\n\nRichiesta dell'utente: " + idea }] }],
-    }),
-  });
-  const d = await r.json();
-  if (!r.ok) throw new Fail(r.status === 401 ? "bad_key" : "claude", "Claude: " + (d?.error?.message || r.status), 422);
-  const out = d.content?.find((c: any) => c.type === "tool_use")?.input;
-  const proposte = (Array.isArray(out?.proposte) ? out.proposte : []).filter((p: any) => p?.prompt);
-  const usd = ((d.usage?.input_tokens || 0) * 3 + (d.usage?.output_tokens || 0) * 15) / 1e6;
-  await db.from("studio_jobs").insert({ id: b.id, type: "review", status: "done", provider: "claude", model: d.model, target_kind: b.kind, target_id: b.target_id, cost_usd: usd, finished_at: new Date().toISOString() });
-  if (!proposte.length) throw new Fail("claude", "La risposta è arrivata incompleta: riprova.", 502);
-  return { reply: { messaggio: String(out.messaggio || ""), domande: (Array.isArray(out.domande) ? out.domande : []).filter((q: any) => q?.domanda && Array.isArray(q.opzioni)), proposte }, usd };
+  const { out, usd } = await claude(b, b.kind, HELP_TOOL.input_schema, "Lavori in uno studio di moda che produce foto e video iperrealistici con modelli generati da AI. " + role + " Parla in italiano semplice, breve e concreto. Dai sempre almeno una proposta usabile subito, e al massimo tre; fai al massimo tre domande, con 2-4 opzioni ciascuna. Se l'idea è aperta dai tre proposte davvero diverse; se l'utente chiede una modifica, dai una sola proposta: quella di prima con la modifica e il resto invariato. Le persone sono sempre adulte; niente contenuti sessuali.", [...turns, { role: "user", content: [...pics, { type: "text", text: "Situazione attuale nell'app:\n" + String(b.context || "").slice(0, 5000) + "\n\nRichiesta dell'utente: " + idea }] }], (o) => Array.isArray(o?.proposte) && o.proposte.some((p: any) => p?.prompt));
+  return { reply: { messaggio: String(out.messaggio || ""), domande: (Array.isArray(out.domande) ? out.domande : []).filter((q: any) => q?.domanda && Array.isArray(q.opzioni)).slice(0, 3), proposte: out.proposte.filter((p: any) => p?.prompt).slice(0, 3) }, usd };
 }
 
 const CHECK_TOOL = {
@@ -374,23 +374,10 @@ async function check(b: any) {
     content.push({ type: "text", text: `Immagine "${x.key}" (${String(x.name || "").slice(0, 40)}). Deve mostrare: ${String(x.want || "").slice(0, 300)}` }, { type: "image", source: { type: "url", url: urls[x.path] } });
     if (typeof x.zoom === "string" && x.zoom.length < 900000 && /^[A-Za-z0-9+/=]+$/.test(x.zoom)) content.push({ type: "text", text: `Ingrandimento del viso di "${x.key}":` }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: x.zoom } });
   }
+  const keys = list.map((x: any) => x.key).filter((k: string) => k !== "volto");
   content.push({ type: "text", text: `Descrizione voluta del personaggio: ${String(b.description || "non indicata").slice(0, 2000)}\n\nConfronta ogni immagine con "volto". Non dare un giudizio a "volto": è il riferimento.` });
-  const r = await fetch(AN + "/v1/messages", {
-    method: "POST", headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "claude-sonnet-5-6", max_tokens: 3000, tools: [CHECK_TOOL], tool_choice: { type: "tool", name: "controllo" },
-      system: "Controlli le immagini di riferimento di un personaggio inventato, generato con l'AI, che servirà a produrre foto e video di moda sempre con la stessa persona. Sei un controllore severo e onesto: non rassicurare, segnala ogni differenza che si ripeterebbe nei video. Procedi tratto per tratto: forma del viso e della mandibola, sopracciglia, forma e colore degli occhi, naso, labbra, denti, nei e lentiggini, attaccatura, lunghezza e volume dei capelli, carnagione, età apparente, corporatura (volume di braccia, busto e fianchi rispetto a \"volto\" e alla descrizione), vestiti base uguali. Controlla anche che inquadratura ed espressione siano quelle richieste (neutra vuol dire bocca chiusa, senza sorriso), e che non ci siano difetti: mani, dita, denti, asimmetrie innaturali, pelle di plastica. Una luce un po' diversa non è un difetto grave. \"da_rifare\" solo se persona, corporatura o espressione sono sbagliate in modo che rovinerebbe i video; \"accettabile\" se si può usare ma si può migliorare. Se un dettaglio non si vede, dillo invece di supporre. Scrivi in italiano semplice e breve. Nelle correzioni descrivi cosa ottenere, in modo concreto, senza citare i nomi delle immagini.",
-      messages: [{ role: "user", content }],
-    }),
-  });
-  const d = await r.json();
-  if (!r.ok) throw new Fail(r.status === 401 ? "bad_key" : "claude", "Claude: " + (d?.error?.message || r.status), 422);
-  const usd = ((d.usage?.input_tokens || 0) * 3 + (d.usage?.output_tokens || 0) * 15) / 1e6;
-  await db.from("studio_jobs").insert({ id: b.id, type: "review", status: "done", provider: "claude", model: d.model, target_kind: "character", target_id: b.target_id, cost_usd: usd, finished_at: new Date().toISOString() });
-  const out = d.content?.find((c: any) => c.type === "tool_use")?.input;
-  const keys = list.map((x: any) => x.key), immagini = (Array.isArray(out?.immagini) ? out.immagini : []).filter((x: any) => keys.includes(x?.chiave) && x.chiave !== "volto");
-  if (!immagini.length) throw new Fail("claude", "Il controllo è arrivato incompleto: riprova.", 502);
-  return { result: { sintesi: String(out.sintesi || ""), stessa: out.stessa_persona, priorita: String(out.priorita || ""), immagini }, usd };
+  const { out, usd } = await claude(b, "character", CHECK_TOOL.input_schema, "Controlli le immagini di riferimento di un personaggio inventato, generato con l'AI, che servirà a produrre foto e video di moda sempre con la stessa persona. Sei un controllore severo e onesto: non rassicurare, segnala ogni differenza che si ripeterebbe nei video. Procedi tratto per tratto: forma del viso e della mandibola, sopracciglia, forma e colore degli occhi, naso, labbra, denti, nei e lentiggini, attaccatura, lunghezza e volume dei capelli, carnagione, età apparente, corporatura (volume di braccia, busto e fianchi rispetto a \"volto\" e alla descrizione), vestiti base uguali. Controlla anche che inquadratura ed espressione siano quelle richieste (neutra vuol dire bocca chiusa, senza sorriso), e che non ci siano difetti: mani, dita, denti, asimmetrie innaturali, pelle di plastica. Una luce un po' diversa non è un difetto grave. \"da_rifare\" solo se persona, corporatura o espressione sono sbagliate in modo che rovinerebbe i video; \"accettabile\" se si può usare ma si può migliorare. Se un dettaglio non si vede, dillo invece di supporre. Scrivi in italiano semplice e breve. Nelle correzioni descrivi cosa ottenere, in modo concreto, senza citare i nomi delle immagini.", [{ role: "user", content }], (o) => Array.isArray(o?.immagini) && o.immagini.some((x: any) => keys.includes(x?.chiave)), "medium");
+  return { result: { sintesi: String(out.sintesi || ""), stessa: out.stessa_persona, priorita: String(out.priorita || ""), immagini: out.immagini.filter((x: any) => keys.includes(x?.chiave)) }, usd };
 }
 
 // Immagine fatta fuori dall'app (abbonamento ChatGPT) e riportata qui: vale come una generazione a costo zero
