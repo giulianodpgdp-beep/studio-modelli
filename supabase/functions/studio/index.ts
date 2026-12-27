@@ -34,7 +34,7 @@ const MODELS: Model[] = [
 // Seedream ha due indirizzi: da zero e con immagini di riferimento
 const pathOf = (j: { model: string; refs: string[] }) => j.model === "bytedance/seedream/v5.0/pro" ? j.model + (j.refs.length ? "/edit" : "/text-to-image") : j.model;
 const PATH_OK = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*){0,5}$/i;
-const FILE_OK = /^(character|item|content)\/[a-z0-9-]{1,40}\/[a-z0-9-]{1,60}\.(jpg|png|webp|mp4|wav)$/;
+const FILE_OK = /^(character|item|content|scene)\/[a-z0-9-]{1,40}\/[a-z0-9-]{1,60}\.(jpg|png|webp|mp4|wav)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // Higgsfield consegna una chiave unica "id:segreto"; si accettano anche i due valori separati.
@@ -184,7 +184,7 @@ async function runOpenAI(id: string, j: Job, kind: string, tid: string) {
 async function run(b: any) {
   const j = cleanJob(b.job);
   const { id, target_kind: kind, target_id: tid } = b;
-  if (!UUID.test(id || "") || !["character", "content"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "")) throw new Fail("bad", "Richiesta non valida.");
+  if (!UUID.test(id || "") || !["character", "content", "scene"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "")) throw new Fail("bad", "Richiesta non valida.");
   if (j.provider === "openai") need("OpenAI", "OPENAI_API_KEY"); else needHF();
   const old = await db.from("studio_jobs").select().eq("id", id).maybeSingle();
   if (old.data) return old.data;
@@ -332,7 +332,7 @@ const HELP_TOOL = {
 // Claude aiuta a scrivere il prompt, a botta e risposta
 async function help(b: any) {
   need("Claude", "ANTHROPIC_API_KEY");
-  if (!UUID.test(b.id || "") || !["character", "content"].includes(b.kind) || !/^[a-z0-9-]{1,40}$/.test(b.target_id || "")) throw new Fail("bad", "Richiesta non valida.");
+  if (!UUID.test(b.id || "") || !["character", "content", "scene"].includes(b.kind) || !/^[a-z0-9-]{1,40}$/.test(b.target_id || "")) throw new Fail("bad", "Richiesta non valida.");
   const idea = String(b.idea || "").trim().slice(0, 3000);
   if (!idea) throw new Fail("bad", "Scrivi prima la tua idea.");
   const urls = await signed((b.refs || []).slice(0, 6));
@@ -344,6 +344,8 @@ async function help(b: any) {
   }
   const role = b.topic === "voce"
     ? "Aiuti a descrivere la voce del personaggio, che ElevenLabs creerà da zero partendo dal testo. Ogni proposta descrive in modo concreto: sesso ed età, lingua italiana ed eventuale accento (leggero o marcato), timbro, altezza, ritmo, tono ed emozione, a chi sembra parlare, e chiude con la qualità audio (registrazione pulita da studio). Deve essere credibile per il personaggio descritto e adatta a presentare capi in brevi video. Lunghezza tra 150 e 600 caratteri. Non imitare persone reali o famose: se l'utente ne nomina una, proponi una voce originale e dillo. Non compilare il campo battuta."
+    : b.kind === "scene"
+    ? "Aiuti a progettare uno scenario fisso: l'ambiente in cui verranno ambientati foto e video di moda, sempre uguale. Il prompt descrive solo il luogo vuoto: tipo di spazio, pareti, pavimento, arredi pochi e riconoscibili, materiali, colori, luce (direzione, morbidezza, ora del giorno), atmosfera. Deve restare spazio libero al centro per una persona in piedi a figura intera, e i colori non devono rubare attenzione ai capi. Niente persone, manichini, capi, loghi o scritte. Non compilare il campo battuta."
     : b.kind === "character"
     ? "Aiuti a creare il volto e il corpo di un modello o una modella che indosserà i capi in vendita. Il prompt descrive solo la persona: età, viso, pelle con le sue imperfezioni, occhi, capelli, corporatura, altezza, espressione, segni particolari. Non scrivere inquadratura, luce, sfondo o vestiti: li aggiunge l'app. Dettagli concreti e asimmetrie naturali rendono il volto credibile; evita aggettivi vuoti come bellissima o perfetta. Non copiare persone reali o famose: se l'utente ne nomina una, proponi un volto originale e dillo."
     : "Aiuti a descrivere una foto o un video in cui il personaggio indossa o mostra i capi in vendita. Il prompt descrive ambiente, luce, inquadratura, postura e azione. Non ridescrivere il volto e non inventare dettagli dei capi: li prendono dalle foto. Nei video un'azione alla volta, con tempi compatibili con la durata indicata; una battuta deve stare nella durata (circa due parole al secondo).";
@@ -385,10 +387,10 @@ async function check(b: any) {
 // Immagine fatta fuori dall'app (abbonamento ChatGPT) e riportata qui: vale come una generazione a costo zero
 async function importImage(b: any) {
   const { id, target_kind: kind, target_id: tid, path } = b;
-  if (!UUID.test(id || "") || !["character", "content"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "") || !FILE_OK.test(path || "") || !path.startsWith(`${kind}/${tid}/`)) throw new Fail("bad", "Richiesta non valida.");
+  if (!UUID.test(id || "") || !["character", "content", "scene"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "") || !FILE_OK.test(path || "") || !path.startsWith(`${kind}/${tid}/`)) throw new Fail("bad", "Richiesta non valida.");
   await getFile(path);
   const { data, error } = await db.from("studio_jobs").insert({
-    id, type: "image", status: "done", provider: "chatgpt", model: "chatgpt", target_kind: kind, target_id: tid, slot: String(b.slot || "").slice(0, 40) || null,
+    id, type: "image", status: "done", provider: b.from === "upload" ? "upload" : "chatgpt", model: b.from === "upload" ? "upload" : "chatgpt", target_kind: kind, target_id: tid, slot: String(b.slot || "").slice(0, 40) || null,
     params: { prompt: String(b.prompt || "").slice(0, 8000) }, cost_usd: 0, cost_exact: true, results: [path], finished_at: new Date().toISOString(),
   }).select().single();
   if (error) throw new Fail("db", error.message, 500);
@@ -404,7 +406,7 @@ async function removeFolder(prefix: string) {
   }
 }
 const okDoc = (k: string, id: string) => {
-  if (!["character", "item", "content", "settings"].includes(k) || !/^[a-z0-9-]{1,40}$/.test(id || "")) throw new Fail("bad", "Richiesta non valida.");
+  if (!["character", "item", "content", "scene", "settings"].includes(k) || !/^[a-z0-9-]{1,40}$/.test(id || "")) throw new Fail("bad", "Richiesta non valida.");
 };
 
 const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
@@ -491,6 +493,17 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     const r: any = await el("/v2/voices?page_size=100");
     return { voices: (r.voices || []).map((v: any) => ({ id: v.voice_id, name: v.name, category: v.category, labels: Object.values(v.labels || {}).slice(0, 4), preview: v.preview_url })) };
   },
+  // Cosa dice l'anteprima della voce, parola per parola: serve a rifare la stessa frase e confrontarle
+  async voice_sample(b) {
+    if (!/^[A-Za-z0-9]{10,40}$/.test(b.voice || "")) throw new Fail("bad", "Scegli prima la voce del personaggio.");
+    const v: any = await el(`/v1/voices/${b.voice}`);
+    if (!v.preview_url) throw new Fail("el", "Questa voce non ha un'anteprima.");
+    const a = await fetch(v.preview_url); if (!a.ok) throw new Fail("el", "Non riesco a leggere l'anteprima della voce.");
+    const f = new FormData(); f.set("model_id", "scribe_v2"); f.set("language_code", "it"); f.set("tag_audio_events", "false"); f.set("file", new File([await a.arrayBuffer()], "voce.mp3", { type: "audio/mpeg" }));
+    const r = await fetch(EL + "/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": env("ELEVENLABS_API_KEY") }, body: f }), d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Fail("el", "ElevenLabs: " + String(d?.detail?.message || JSON.stringify(d.detail || r.status)).slice(0, 300), 422);
+    return { preview: v.preview_url, text: d.text, words: (d.words || []).filter((x: any) => x.type === "word").map((x: any) => [x.text, x.start, x.end]), settings: v.settings || null, category: v.category, description: v.description || "", models: v.high_quality_base_model_ids || [] };
+  },
   async voice_design(b) {
     const d = String(b.description || "").trim();
     if (d.length < 20) throw new Fail("bad", "Descrivi la voce con almeno 20 caratteri.");
@@ -508,7 +521,10 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     if (!text || text.length > 600) throw new Fail("bad", "Il testo deve avere tra 1 e 600 caratteri.");
     if (!/^[A-Za-z0-9]{10,40}$/.test(b.voice || "")) throw new Fail("bad", "Scegli prima la voce del personaggio.");
     const model = ["eleven_v4", "eleven_v3", "eleven_multilingual_v2"].includes(b.model) ? b.model : "eleven_v4";
-    const pcm = await el(`/v1/text-to-speech/${b.voice}?output_format=pcm_24000`, { text, model_id: model, ...(model === "eleven_v3" ? {} : { voice_settings: { stability: 0.5, similarity_boost: 0.85 } }) }, true) as ArrayBuffer;
+    const n = (v: unknown, d: number, lo = 0, hi = 1) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d, w = b.settings || {};
+    const settings: Record<string, unknown> = { stability: n(w.stability, 0.5), similarity_boost: n(w.similarity_boost, 0.85) };
+    if (model === "eleven_multilingual_v2") Object.assign(settings, { style: n(w.style, 0), speed: n(w.speed, 1, 0.7, 1.2), use_speaker_boost: w.use_speaker_boost !== false });
+    const pcm = await el(`/v1/text-to-speech/${b.voice}?output_format=pcm_24000`, { text, model_id: model, ...(model === "eleven_v3" ? {} : { voice_settings: settings }), ...(Number.isInteger(b.seed) ? { seed: b.seed } : {}) }, true) as ArrayBuffer;
     const path = `${b.kind}/${b.id}/${crypto.randomUUID()}.wav`;
     await put(path, wav(pcm, 24000), "audio/wav");
     return { path, seconds: pcm.byteLength / 48000 };
