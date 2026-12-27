@@ -7,7 +7,7 @@ const usd = n => (n < 0.1 && n > 0 ? n.toFixed(3) : (+n).toFixed(2)).replace('.'
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('studio.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { v == null ? localStorage.removeItem('studio.' + k) : localStorage.setItem('studio.' + k, JSON.stringify(v)); } catch { /* spazio pieno o bloccato */ } } };
 
 /* ---------- dati ---------- */
-const S = { docs: { character: {}, item: {}, content: {}, settings: {} }, jobs: {}, urls: {}, keys: {}, models: [], spent: 0, voices: null, previews: {} };
+const S = { docs: { character: {}, item: {}, content: {}, scene: {}, settings: {} }, jobs: {}, urls: {}, keys: {}, models: [], spent: 0, voices: null, previews: {} };
 const D = (k, id) => S.docs[k][id]?.data;
 const set = () => D('settings', 'main') || {};
 
@@ -49,7 +49,7 @@ async function loadUrls(paths) {
   if (!miss.length) return;
   const r = await api('urls', { paths: miss }); Object.assign(S.urls, r.urls);
 }
-const pathsIn = o => (JSON.stringify(o).match(/(?:character|item|content)\/[a-z0-9-]+\/[a-z0-9-]+\.(?:jpg|png|webp|mp4|wav)/g) || []);
+const pathsIn = o => (JSON.stringify(o).match(/(?:character|item|content|scene)\/[a-z0-9-]+\/[a-z0-9-]+\.(?:jpg|png|webp|mp4|wav)/g) || []);
 async function boot() {
   const r = await api('init');
   for (const k in S.docs) S.docs[k] = {};
@@ -83,7 +83,7 @@ async function poll() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
 /* ---------- motori ---------- */
-const nameOf = id => id === 'chatgpt' ? 'ChatGPT, dal tuo abbonamento' : id === 'openai' ? 'GPT Image (OpenAI)' : (S.models.find(m => m.id === id)?.name || (set().extra || []).find(m => m.id === id)?.name || id);
+const nameOf = id => id === 'upload' ? 'Foto caricata da te' : id === 'chatgpt' ? 'ChatGPT, dal tuo abbonamento' : id === 'openai' ? 'GPT Image (OpenAI)' : (S.models.find(m => m.id === id)?.name || (set().extra || []).find(m => m.id === id)?.name || id);
 function engine(type, tier) {
   const s = set(), chosen = type === 'image' ? s.imageEngine : tier === 'bozza' ? s.draftEngine : s.finalEngine;
   if (chosen) return chosen;
@@ -165,6 +165,7 @@ const todo = id => { const c = D('character', id), l = VIEWS.filter(([k]) => !c.
 // le immagini approvate e, se non ce n'è una approvata, l'ultima arrivata
 const VMODELS = [['eleven_multilingual_v2', 'Multilingual v2, più regolare'], ['eleven_v4', 'Eleven v4, più espressivo'], ['eleven_v3', 'Eleven v3, più recitato']];
 // le voci create con il vecchio strumento di ElevenLabs suonano come l'anteprima solo con Multilingual v2
+const vset = v => v.settings && v.settings.model === vmodel(v) ? v.settings : undefined;
 const vmodel = v => v.model || 'eleven_multilingual_v2';
 const checkList = id => { const c = D('character', id); return VIEWS.map(([key, name, want]) => ({ key, name, want, path: c.views?.[key] || jobsOf('character', id, key).find(j => j.results.length)?.results[0] })).filter(x => x.path); };
 function vCharacter(id) {
@@ -198,7 +199,7 @@ function vCharacter(id) {
     <p>${c.voice ? `Voce abbinata: <b>${esc(c.voice.name)}</b>` : 'Nessuna voce abbinata.'}</p>
     <div class="row"><button class="alt" data-act="voices" ${S.keys.elevenlabs ? '' : 'disabled'}>${c.voice ? 'Cambia voce' : 'Scegli una voce'}</button><button class="alt" data-act="designVoice" ${S.keys.elevenlabs ? '' : 'disabled'}>Creane una nuova</button></div>
     ${c.voice && S.keys.elevenlabs ? `<label for="vmod">Motore della voce</label><select id="vmod" data-f="voice.model">${opt(VMODELS, vmodel(c.voice))}</select>${c.voice.preview ? `<label>Voce originale</label><audio controls preload="none" src="${esc(c.voice.preview)}"></audio>` : ''}
-      <label for="try">Prova una frase</label><textarea id="try" data-f="tryText" style="min-height:70px">${esc(c.tryText || 'Ciao! Oggi ti faccio vedere un capo che mi piace davvero tanto.')}</textarea><button class="alt" data-act="tryVoice" style="margin-top:8px">Ascolta</button>${c.tryAudio ? `<audio controls src="${esc(S.urls[c.tryAudio])}"></audio>` : ''}` : ''}
+      <label for="try">Prova una frase</label><textarea id="try" data-f="tryText" style="min-height:70px">${esc(c.tryText || 'Ciao! Oggi ti faccio vedere un capo che mi piace davvero tanto.')}</textarea><button class="alt" data-act="tryVoice" style="margin-top:8px">Ascolta</button> <button class="alt" data-act="matchVoice" style="margin-top:8px">Avvicinala all'originale</button>${c.tryAudio ? `<audio controls src="${esc(S.urls[c.tryAudio])}"></audio>` : ''}` : ''}
   </section>
   <section id="s-nome"><header><h2>Salva con un nome</h2></header>
     <label for="name">Nome del personaggio</label><input id="name" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="Sofia">
@@ -224,6 +225,27 @@ function vItem(id) {
   <div class="row"><button data-act="useItem" ${c.photos?.length ? '' : 'disabled'}>Crea un contenuto</button><button class="text danger" data-act="delete" data-arg="item">Elimina</button></div>`;
 }
 
+/* ---------- studio: gli scenari ---------- */
+function vScenes() {
+  const all = Object.values(S.docs.scene).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  view.innerHTML = `<h1>Studio</h1><p class="soft">I tuoi scenari fissi: li scegli quando crei una foto o un video, così lo sfondo resta sempre lo stesso.</p>
+  <div class="film">${shot('newScene', '', '<span class="fill">Crea uno scenario</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#scenario-' + d.id, d.data.image ? media(d.data.image) : '<span class="fill">Da creare</span>', d.data.name || 'Senza nome', d.data.image ? 'Pronto' : 'In costruzione')).join('')}</div>`;
+}
+function vScene(id) {
+  const c = D('scene', id); if (!c) return go('#studio');
+  const prop = jobsOf('scene', id, 'proposta'), wide = c.aspect === '16:9';
+  view.innerHTML = `<a href="#studio" class="back">Tutti gli scenari</a><h1>${esc(c.name || 'Nuovo scenario')}</h1><p class="soft">${c.image ? 'Pronto da usare.' : 'Descrivilo oppure carica la foto di un posto vero.'}</p>
+  <label for="sname">Nome</label><input id="sname" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="Studio chiaro">
+  <section><header><h2>Descrivilo</h2></header><label for="sdesc">Com'è fatto</label><textarea id="sdesc" data-f="desc" placeholder="Studio con parete color sabbia, pavimento in cemento chiaro, una sedia di legno a sinistra, luce morbida da una grande finestra">${esc(c.desc)}</textarea>${helpRow(c)}
+    <label>Formato</label>${seg('aspect', [['9:16', 'Verticale'], ['16:9', 'Orizzontale']], c.aspect || '9:16')}</section>
+  <section><header><h2>Scegli lo sfondo</h2></header><p class="soft small">Cerchia quello giusto: sarà il riferimento per tutti i contenuti ambientati qui.</p>
+    <div class="film ${wide ? 'wideph' : ''}">${prop.map(j => jobShot(j, c.image, 'sceneImg')).join('') || '<div class="shot"><span class="ph"><span class="fill">Qui arrivano le proposte</span></span></div>'}</div>
+    <div class="row"><button class="go" data-act="sceneProposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button><button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button><button class="alt" data-act="ownScene">Carica una foto</button></div>
+    <input type="file" id="gfile" accept="image/*" hidden></section>
+  <div class="row"><button data-act="useScene" ${c.image ? '' : 'disabled'}>Usa in un contenuto</button><button class="text danger" data-act="delete" data-arg="scene">Elimina</button></div>`;
+}
+const sceneJob = c => { const t = (c.desc || '').trim(); if (!t) { toast('Descrivi prima lo scenario.'); return null; } return { ...jobBase('image'), refs: [], aspect: c.aspect || '9:16', prompt: `${t} Ambiente vuoto: nessuna persona, nessun manichino, nessun capo d'abbigliamento, nessuna scritta o logo. Fotografia realistica d'interni o di luogo, ripresa ad altezza degli occhi, inquadratura ampia con il pavimento visibile e spazio libero al centro per una persona in piedi a figura intera. Materiali veri, luce credibile.` }; };
+
 /* ---------- crea ---------- */
 function vCreateList() {
   const all = Object.values(S.docs.content).sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -232,10 +254,11 @@ function vCreateList() {
 }
 function vContent(id) {
   const c = D('content', id); if (!c) return go('#crea');
-  const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), used = ch ? refKeys(c, ch) : [], jobs = jobsOf('content', id), ready = c.character && c.items?.length && (c.desc || '').trim();
+  const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), sc = c.scene && D('scene', c.scene)?.image, used = ch ? refKeys(c, ch) : [], jobs = jobsOf('content', id), ready = c.character && c.items?.length && (c.desc || '').trim();
   view.innerHTML = `<a href="#crea" class="back">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
   <section><header><h2>Chi</h2></header><div class="list">${chars.map(d => `<button class="pick" data-act="pickChar" data-arg="${d.id}" aria-pressed="${c.character === d.id}"><img src="${esc(S.urls[d.data.face])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}${d.data.voice ? ', con voce' : ''}</span></button>`).join('') || '<p>Serve prima un personaggio con un volto scelto.</p><a class="button alt" href="#personaggi">Vai ai personaggi</a>'}</div></section>
   <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[d.data.photos[0]])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
+  <section><header><h2>Dove</h2></header><div class="list"><button class="pick" data-act="pickScene" data-arg="" aria-pressed="${!sc}"><span><b>Sfondo creato dall'AI</b>Ogni volta diverso, segue la tua descrizione della scena</span></button>${Object.values(S.docs.scene).filter(d => d.data.image).map(d => `<button class="pick" data-act="pickScene" data-arg="${d.id}" aria-pressed="${c.scene === d.id}"><img src="${esc(S.urls[d.data.image])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>Sempre lo stesso sfondo</span></button>`).join('')}</div><button class="alt" data-act="newScene">Crea uno scenario</button></section>
   <section><header><h2>Che contenuto</h2></header>
     ${seg('type', [['image', 'Foto'], ['video', 'Video']], c.type)}
     <div class="two"><div><label for="asp">Formato</label><select id="asp" data-f="aspect">${opt([['9:16', 'Verticale (Reel)'], ['3:4', 'Ritratto'], ['1:1', 'Quadrato'], ['16:9', 'Orizzontale']], c.aspect)}</select></div>
@@ -291,11 +314,11 @@ function vLock(msg) {
 let cur = {};
 function go(h) { if (location.hash === h) route(); else location.hash = h; }
 function route() {
-  const h = location.hash.slice(1) || 'personaggi', m = h.match(/^(personaggio|articolo|contenuto)-([0-9a-f-]{36})$/), same = cur.h === h;
-  cur = { h, id: m?.[2], kind: m ? { personaggio: 'character', articolo: 'item', contenuto: 'content' }[m[1]] : h === 'impostazioni' ? 'settings' : null };
+  const h = location.hash.slice(1) || 'personaggi', m = h.match(/^(personaggio|articolo|contenuto|scenario)-([0-9a-f-]{36})$/), same = cur.h === h;
+  cur = { h, id: m?.[2], kind: m ? { personaggio: 'character', articolo: 'item', contenuto: 'content', scenario: 'scene' }[m[1]] : h === 'impostazioni' ? 'settings' : null };
   if (cur.kind === 'settings') cur.id = 'main';
-  ({ personaggi: vCharacters, merce: vItems, crea: vCreateList, galleria: vGallery, impostazioni: vSettings }[h] || (m && { personaggio: vCharacter, articolo: vItem, contenuto: vContent }[m[1]]) || vCharacters)(cur.id);
-  const tab = m ? { personaggio: 'personaggi', articolo: 'merce', contenuto: 'crea' }[m[1]] : h;
+  ({ personaggi: vCharacters, merce: vItems, studio: vScenes, crea: vCreateList, galleria: vGallery, impostazioni: vSettings }[h] || (m && { personaggio: vCharacter, articolo: vItem, contenuto: vContent, scenario: vScene }[m[1]]) || vCharacters)(cur.id);
+  const tab = m ? { personaggio: 'personaggi', articolo: 'merce', contenuto: 'crea', scenario: 'studio' }[m[1]] : h;
   document.querySelectorAll('#tabs a').forEach(a => a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (!same) scrollTo(0, 0);
 }
@@ -345,8 +368,10 @@ function viewJob(c, k, extra) {
 
 function contentJob(c, faces = 4) {
   const ch = D('character', c.character), keys = refKeys(c, ch, faces), who = keys.map(k => refPath(ch, k)), its = c.items.map(i => D('item', i)).filter(Boolean), video = c.type === 'video';
+  const place = c.scene && D('scene', c.scene)?.image, max = place ? 9 : 10;
   const refs = [...who], lines = [`Reference images 1${who.length > 1 ? '-' + who.length : ''}: the same adult person. ${keys.map((k, i) => `Image ${i + 1}: ${VIEWS.find(v => v[0] === k)[4]}.`).join(' ')} Keep face, hair, skin and body identical to these images; do not blend their expressions.`];
-  its.forEach(it => { const ph = it.photos.slice(0, Math.max(1, Math.floor((10 - who.length) / its.length))).slice(0, 10 - refs.length); if (!ph.length) return; const a = refs.length + 1; refs.push(...ph); lines.push(`Reference images ${a}${ph.length > 1 ? '-' + refs.length : ''}: product "${it.name || it.cat || 'item'}" (${it.cat || 'item'}). Reproduce it exactly: cut, color, fabric, seams, logo.${it.note ? ' Details: ' + it.note + '.' : ''}`); });
+  its.forEach(it => { const ph = it.photos.slice(0, Math.max(1, Math.floor((max - who.length) / its.length))).slice(0, max - refs.length); if (!ph.length) return; const a = refs.length + 1; refs.push(...ph); lines.push(`Reference images ${a}${ph.length > 1 ? '-' + refs.length : ''}: product "${it.name || it.cat || 'item'}" (${it.cat || 'item'}). Reproduce it exactly: cut, color, fabric, seams, logo.${it.note ? ' Details: ' + it.note + '.' : ''}`); });
+  if (place) { refs.push(place); lines.push(`Reference image ${refs.length}: the location. The scene takes place exactly here: same walls, floor, furniture, colors and light direction. Use it only for the place, and light the person coherently with it.`); }
   let p = lines.join('\n') + '\n\n' + (c.final || c.desc).trim() + '\n\nPhotorealistic, natural skin texture, real fabric behaviour, natural light.';
   if (video) p += c.audio ? ' The person speaks to camera using exactly the voice and words of the reference audio, in Italian, with accurate lip sync.' : ' Nobody speaks.';
   return { refs, job: { ...jobBase(c.type, (c.tier || 'bozza') === 'bozza' ? 'bozza' : 'finale'), prompt: p, refs, aspect: c.aspect, duration: c.duration || 5, resolution: c.tier === 'full' ? '1080p' : '720p', audio: video ? c.audio : null } };
@@ -367,17 +392,18 @@ function helpSheet(wait) {
   open(`<h2>Scriviamolo insieme</h2>${r ? `<p class="small soft" style="margin-top:10px">Hai chiesto: ${esc(last.me)}</p><p>${esc(r.messaggio)}</p>
     <div class="list">${r.proposte.map((p, i) => `<div class="note"><b>${esc(p.nome)}</b><p style="margin:6px 0 12px">${esc(p.prompt)}</p>${p.battuta && c.type === 'video' ? `<p class="small soft">Battuta: ${esc(p.battuta)}</p>` : ''}<button class="alt" data-act="useHelp" data-arg="${i}">Usa questo</button></div>`).join('')}</div>
     ${r.domande.map((q, i) => `<label>${esc(q.domanda)}</label><div class="chips">${q.opzioni.map((o, k) => `<button class="alt" data-act="helpPick" data-arg="${i}|${k}">${esc(o)}</button>`).join('')}</div>`).join('')}`
-    : `<p style="margin-top:8px">${voce ? 'Racconta che voce immagini, anche in due parole: Claude la descrive per ElevenLabs, tenendo conto del personaggio.' : cur.kind === 'character' ? 'Racconta chi hai in mente, anche in due parole: Claude scrive la descrizione completa.' : 'Racconta la scena che vuoi, anche in due parole: Claude guarda personaggio e merce e scrive la descrizione completa.'}</p>`}
-    <label for="idea">${r ? 'Rispondi o chiedi una modifica' : 'La tua idea'}</label><textarea id="idea" data-f="${draft}" style="min-height:80px" placeholder="${r ? voce ? 'La prima, ma più lenta e profonda' : 'La prima, ma con capelli più corti' : voce ? 'Calda e naturale, come un\'amica che dà un consiglio' : cur.kind === 'character' ? 'Ragazza mediterranea, aria sicura, adatta a capi eleganti' : 'Mattina a Napoli, si infila la giacca prima di uscire'}">${esc(c[draft])}</textarea>
+    : `<p style="margin-top:8px">${voce ? 'Racconta che voce immagini, anche in due parole: Claude la descrive per ElevenLabs, tenendo conto del personaggio.' : cur.kind === 'character' ? 'Racconta chi hai in mente, anche in due parole: Claude scrive la descrizione completa.' : cur.kind === 'scene' ? 'Racconta il posto che immagini, anche in due parole: Claude lo descrive per intero.' : 'Racconta la scena che vuoi, anche in due parole: Claude guarda personaggio e merce e scrive la descrizione completa.'}</p>`}
+    <label for="idea">${r ? 'Rispondi o chiedi una modifica' : 'La tua idea'}</label><textarea id="idea" data-f="${draft}" style="min-height:80px" placeholder="${r ? voce ? 'La prima, ma più lenta e profonda' : 'La prima, ma con capelli più corti' : voce ? 'Calda e naturale, come un\'amica che dà un consiglio' : cur.kind === 'character' ? 'Ragazza mediterranea, aria sicura, adatta a capi eleganti' : cur.kind === 'scene' ? 'Atelier napoletano luminoso, elegante ma semplice' : 'Mattina a Napoli, si infila la giacca prima di uscire'}">${esc(c[draft])}</textarea>
     <div class="row" style="margin-top:12px"><button class="go" data-act="askClaude" ${wait ? 'disabled' : ''}>${wait ? 'Claude sta scrivendo…' : 'Chiedi a Claude'}</button><button class="alt" data-act="close">Chiudi</button>${r ? '<button class="text" data-act="helpReset">Ricomincia da capo</button>' : ''}</div>`);
 }
 function helpContext(kind, c) {
   if (about === 'voce') return { refs: [], text: `Personaggio "${c.name || 'senza nome'}": ${c.mode === 'libero' ? c.prompt || '' : guided(c.answers)}\nDescrizione attuale della voce: ${c.voiceDesc || 'ancora vuota'}` };
   if (kind === 'character') return { refs: [], text: `Personaggio "${c.name || 'senza nome'}". Descrizione attuale: ${(c.mode === 'libero' ? c.prompt : Object.values(c.answers || {}).some(Boolean) ? guided(c.answers) : '') || 'ancora vuota'}` };
-  const ch = D('character', c.character), its = (c.items || []).map(i => D('item', i)).filter(Boolean);
+  if (kind === 'scene') return { refs: c.image ? [c.image] : [], text: `Scenario "${c.name || 'senza nome'}", formato ${c.aspect || '9:16'}. Descrizione attuale: ${c.desc || 'ancora vuota'}` };
+  const ch = D('character', c.character), its = (c.items || []).map(i => D('item', i)).filter(Boolean), sc = c.scene && D('scene', c.scene);
   return {
     refs: [ch && (ch.views?.fronte || ch.face), ...its.map(i => i.photos?.[0])].filter(Boolean),
-    text: [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, ch ? `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}` : 'Personaggio non ancora scelto.', ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.note || ''}`), 'Le immagini allegate, se ci sono, mostrano prima il personaggio e poi gli articoli.', c.speech ? `Battuta attuale: "${c.speech}"` : '', `Descrizione attuale: ${c.desc || 'ancora vuota'}`].filter(Boolean).join('\n'),
+    text: [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, ch ? `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}` : 'Personaggio non ancora scelto.', ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.note || ''}`), 'Le immagini allegate, se ci sono, mostrano prima il personaggio e poi gli articoli.', sc?.image ? `Scenario fisso già scelto (non proporre altri luoghi): ${sc.name || ''}. ${sc.desc || ''}` : 'Sfondo libero: descrivilo tu.', c.speech ? `Battuta attuale: "${c.speech}"` : '', `Descrizione attuale: ${c.desc || 'ancora vuota'}`].filter(Boolean).join('\n'),
   };
 }
 
@@ -405,21 +431,50 @@ async function importImages(files) {
       toast('Porto l\'immagine nell\'app…');
       const blob = await shrink(f), u = await api('upload', { kind: g.kind, id: g.id, ext: 'jpg' });
       const r = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); if (!r.ok) throw new Error('Caricamento non riuscito: riprova.');
-      const j = await api('import', { id: uid(), target_kind: g.kind, target_id: g.id, slot: g.slot, path: u.path, prompt: g.prompt });
+      const j = await api('import', { id: uid(), target_kind: g.kind, target_id: g.id, slot: g.slot, path: u.path, prompt: g.prompt, from: g.from });
       S.jobs[j.id] = j; last = u.path; await loadUrls([u.path]);
     }
   } finally { g.busy = false; if (last) route(); }
   if (cur.id !== g.id) return toast('Immagine salvata.');
-  if (g.slot === 'risultato') { close(); toast('Immagine salvata nel contenuto.'); }
+  if (g.kind === 'scene') { const c = D('scene', g.id); if (!c.image) { c.image = last; save('scene', g.id); route(); } close(); toast(c.image === last ? 'Sfondo salvato e scelto.' : 'Sfondo salvato: toccalo per usarlo.'); }
+  else if (g.slot === 'risultato') { close(); toast('Immagine salvata nel contenuto.'); }
   else if (g.slot === 'proposta') { close(); toast('Immagine salvata: toccala per usarla come volto.'); }
   else A.view(g.slot, last);
 }
+
+/* ---------- confronto della voce: tono, timbro e tempi ---------- */
+async function voiceFeat(buf, from = 0, to) {
+  const R = 16000, a = await new OfflineAudioContext(1, R, R).decodeAudioData(buf), x = a.getChannelData(0).slice(Math.floor(from * R), to ? Math.floor(to * R) : undefined), N = 1024, H = 800, E = [], F = [], B = 24, L = new Float64Array(B);
+  for (let i = 0; i + 2 * N < x.length; i += H) { let e = 0; for (let j = 0; j < N; j++) e += x[i + j] ** 2; E.push(e); }
+  const thr = Math.max(...E) * .02, on = E.map(e => e > thr), first = Math.max(0, on.indexOf(true)), last = on.lastIndexOf(true); let n = 0;
+  for (let k = first; k <= last; k++) {
+    if (!on[k]) continue; const i = k * H; let best = 0, lag = 0;
+    for (let l = 40; l < 230; l++) { let s = 0, r = 0; for (let j = 0; j < N; j += 2) { s += x[i + j] * x[i + j + l]; r += x[i + j + l] ** 2; } s /= Math.sqrt(E[k] / 2 * r) + 1e-9; if (s > best + .02) { best = s; lag = l; } }
+    if (best > .6) F.push(R / lag);
+    for (let b = 0; b < B; b++) { const q = 2 * Math.PI * 120 * Math.pow(54, b / (B - 1)) / R; let re = 0, im = 0; for (let j = 0; j < N; j++) { const h = (.5 - .5 * Math.cos(2 * Math.PI * j / N)) * x[i + j]; re += h * Math.cos(q * j); im += h * Math.sin(q * j); } L[b] += re * re + im * im; }
+    n++;
+  }
+  F.sort((p, q) => p - q); const l = [...L].map(e => 10 * Math.log10(e / (n || 1) + 1e-9)), m = l.reduce((p, q) => p + q, 0) / B, at = q => F[Math.floor(F.length * q)] || 1;
+  return { sec: (last - first + 1) * H / R || 1, f0: at(.5), lo: at(.1), hi: at(.9), spec: l.map(e => e - m), url: URL.createObjectURL(wavBlob(x, R)) };
+}
+function voiceDist(a, b) {
+  const st = (p, q) => Math.abs(12 * Math.log2(p / q)), spec = Math.sqrt(a.spec.reduce((t, e, i) => t + (e - b.spec[i]) ** 2, 0) / a.spec.length);
+  return { spec, tot: spec + st(a.f0, b.f0) + .3 * (st(a.lo, b.lo) + st(a.hi, b.hi)) + 8 * Math.abs(Math.log(a.sec / b.sec)) };
+}
+function wavBlob(x, R) { const d = new DataView(new ArrayBuffer(44 + x.length * 2)), s = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0))); s(0, 'RIFF'); d.setUint32(4, 36 + x.length * 2, true); s(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, R, true); d.setUint32(28, R * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); s(36, 'data'); d.setUint32(40, x.length * 2, true); x.forEach((e, i) => d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, e)) * 32767, true)); return new Blob([d], { type: 'audio/wav' }); }
 
 /* ---------- azioni ---------- */
 const A = {
   jump: a => document.getElementById(a)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
   go: h => go(h), yes: () => answer?.(true), no: () => answer?.(false), close,
   newChar: () => go('#personaggio-' + create('character', { mode: 'guidato', answers: {}, views: {} })),
+  newScene: () => { const from = cur.kind === 'content' ? cur.id : null; go('#scenario-' + create('scene', { aspect: from ? (D('content', from).aspect === '16:9' ? '16:9' : '9:16') : '9:16', from })); },
+  ownScene() { G = { slot: 'proposta', kind: 'scene', id: cur.id, prompt: 'Foto caricata', refs: [], from: 'upload' }; $('#view #gfile').click(); },
+  async sceneProposals() { const job = sceneJob(D('scene', cur.id)); if (job) await launch([1, 2, 3].map(() => ({ slot: 'proposta', job })), 'scene', cur.id, 'Tre proposte di scenario'); },
+  sceneImg(arg) { const c = D('scene', cur.id), [jid, p] = arg.split('|'); open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button data-act="setScene" data-arg="${esc(p)}" ${c.image === p ? 'disabled' : ''}>${c.image === p ? 'È lo sfondo scelto' : 'Usa questo sfondo'}</button><button class="alt" data-act="close">Chiudi</button>${c.image === p ? '' : `<button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button>`}</div>`); },
+  setScene(p) { D('scene', cur.id).image = p; save('scene', cur.id); close(); route(); },
+  useScene() { const s = D('scene', cur.id), c = s.from && D('content', s.from); if (c) { c.scene = cur.id; save('content', s.from); return go('#contenuto-' + s.from); } go('#contenuto-' + create('content', { type: 'image', aspect: s.aspect || '9:16', items: [], duration: 5, tier: 'bozza', scene: cur.id })); },
+  pickScene(id) { const c = D('content', cur.id); c.scene = id || null; save('content', cur.id); route(); },
   newItem: () => { const from = cur.kind === 'content' ? cur.id : null; go('#articolo-' + create('item', { photos: [], from })); },
   newContent: () => go('#contenuto-' + create('content', { type: 'image', aspect: '9:16', items: [], duration: 5, tier: 'bozza' })),
   useItem: () => { const it = D('item', cur.id), c = it.from && D('content', it.from); if (c) { if (!c.items.includes(cur.id)) c.items.push(cur.id); save('content', it.from); return go('#contenuto-' + it.from); } go('#contenuto-' + create('content', { type: 'image', aspect: '9:16', items: [cur.id], duration: 5, tier: 'bozza' })); },
@@ -440,6 +495,7 @@ const A = {
     const c = D(cur.kind, cur.id), p = c[hk()[0]].at(-1).reply.proposte[i];
     if (about === 'voce') { c.voiceBefore = c.voiceDesc || ''; c.voiceDesc = p.prompt.slice(0, 1000); save('character', cur.id); return A.designVoice(); }
     if (cur.kind === 'character') { c.before = { mode: c.mode || 'guidato', prompt: c.prompt || '' }; c.mode = 'libero'; c.prompt = p.prompt; }
+    else if (cur.kind === 'scene') { c.before = { desc: c.desc || '' }; c.desc = p.prompt; }
     else { c.before = { desc: c.desc || '', speech: c.speech || '', audio: c.audio || null, audioSec: c.audioSec || null }; c.desc = p.prompt; if (c.type === 'video' && p.battuta && p.battuta !== c.speech) { c.speech = p.battuta; delete c.audio; delete c.audioSec; } }
     save(cur.kind, cur.id); close(); route(); toast('Testo inserito: puoi ancora modificarlo.');
   },
@@ -447,8 +503,8 @@ const A = {
   async gpt(slot) {
     const { kind, id } = cur, c = D(kind, id), extra = $('#fix')?.value.trim();
     if (kind === 'character' && slot !== 'proposta' && !c.face) return toast('Scegli prima il volto.');
-    const job = kind === 'content' ? contentJob(c, 3).job : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
-    const refs = job.refs, n = refs.length, what = VIEWS.find(v => v[0] === slot);
+    const job = kind === 'content' ? contentJob(c, 3).job : kind === 'scene' ? sceneJob(c) : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
+    const refs = job.refs, n = refs.length, what = kind === 'character' && VIEWS.find(v => v[0] === slot);
     const prompt = !n ? `Crea un'immagine in formato ${job.aspect}.\n\n${job.prompt}` : [
       `Ti allego una foto${n > 1 ? ` con ${n} riquadri numerati` : ''}. Se in questo messaggio non vedi nessuna foto allegata, non creare niente e chiedimela.`,
       `Crea un'immagine in formato ${job.aspect} partendo dalla foto: la persona deve restare esattamente la stessa. Tieni identici forma del viso, occhi, naso, bocca, sopracciglia, nei, attaccatura e volume dei capelli, età, corporatura e carnagione. Non abbellirla, non ringiovanirla e non reinterpretarla.`,
@@ -487,7 +543,7 @@ const A = {
     const a = document.createElement('a'); a.href = G.url; a.target = '_blank'; a.rel = 'noopener'; a.click();
     toast(!G.refs.length ? 'Se non trovi il prompt già scritto, incollalo: è copiato.' : ok ? 'Foto copiata: incollala in ChatGPT con Ctrl+V.' : 'Non sono riuscito a copiare la foto: l\'ho scaricata, allegala in ChatGPT.');
   },
-  gptPick: () => $('#gfile').click(),
+  gptPick: () => $('#sheet #gfile').click(),
   async gptPaste() {
     let l; try { l = await navigator.clipboard.read(); } catch { return toast('Il browser non mi lascia leggere gli appunti: scegli il file.'); }
     const out = []; for (const i of l) { const t = i.types.find(x => x.startsWith('image/')); if (t) out.push(await i.getType(t)); }
@@ -548,17 +604,37 @@ const A = {
   undoVoice() { const c = D('character', cur.id); c.voiceDesc = c.voiceBefore; delete c.voiceBefore; save('character', cur.id); A.designVoice(); },
   async makeVoice() { const d = $('#vd').value.trim(), c = D('character', cur.id); c.voiceDesc = d; save('character', cur.id); $('#vprev').textContent = 'Creo le voci…'; const r = await api('voice_design', { description: d }); S.previews = r.previews; $('#vprev').innerHTML = r.previews.map((p, i) => `<div class="note"><audio controls src="data:${esc(p.type || 'audio/mpeg')};base64,${esc(p.audio)}"></audio><button class="alt" data-act="keepVoice" data-arg="${i}">Salva questa</button></div>`).join(''); },
   async keepVoice(i) { const c = D('character', cur.id), r = await api('voice_save', { generated_id: S.previews[i].id, description: c.voiceDesc, name: 'Voce di ' + (c.name || 'personaggio') }); c.voice = { id: r.id, name: r.name || 'Voce di ' + (c.name || 'personaggio'), model: 'eleven_v4' }; S.voices = null; save('character', cur.id); close(); route(); toast('Voce salvata.'); },
-  async tryVoice() { const id = cur.id, c = D('character', id); if (c.voice.preview === undefined) { S.voices ||= (await api('voices')).voices; c.voice.preview = S.voices.find(v => v.id === c.voice.id)?.preview || null; } const r = await api('tts', { kind: 'character', id, voice: c.voice.id, model: vmodel(c.voice), text: $('#try').value }); await loadUrls([r.path]); c.tryAudio = r.path; save('character', id); route(); },
+  async tryVoice() { const id = cur.id, c = D('character', id); if (c.voice.preview === undefined) { S.voices ||= (await api('voices')).voices; c.voice.preview = S.voices.find(v => v.id === c.voice.id)?.preview || null; } const r = await api('tts', { kind: 'character', id, voice: c.voice.id, model: vmodel(c.voice), settings: vset(c.voice), text: $('#try').value }); await loadUrls([r.path]); c.tryAudio = r.path; save('character', id); route(); },
+  // Rifà la stessa frase dell'anteprima con più impostazioni, misura quale suona più simile e la propone
+  async matchVoice() {
+    const id = cur.id, c = D('character', id), v = c.voice, say = t => open(`<h2>Confronto la voce</h2><p style="margin-top:8px">${esc(t)}</p>`);
+    say('Ascolto l\'originale e trascrivo la frase…');
+    const s = await api('voice_sample', { voice: v.id }), w = s.words; if (!w.length) throw new Error('Non sono riuscito a capire la frase dell\'anteprima.');
+    let n = 0, len = 0; while (n < w.length) { len += w[n][0].length + 1; n++; if ((len >= 60 && /[.!?…]$/.test(w[n - 1][0])) || len >= 170) break; }
+    const text = w.slice(0, n).map(x => x[0]).join(' '), to = w[n] ? (w[n - 1][2] + w[n][1]) / 2 : w[n - 1][2] + .15;
+    const ref = await voiceFeat(await (await fetch(s.preview)).arrayBuffer(), Math.max(0, w[0][1] - .05), to), M = 'eleven_multilingual_v2', st = s.settings || {};
+    const tries = [{ model: M, stability: st.stability ?? .5, similarity_boost: st.similarity_boost ?? .75, style: st.style ?? 0, speed: 1 }, { model: M, stability: .4, similarity_boost: .9, style: 0, speed: 1 }, { model: M, stability: .65, similarity_boost: 1, style: 0, speed: 1 }, { model: 'eleven_v4', stability: .5, similarity_boost: .9 }], out = [];
+    const make = async x => { const r = await api('tts', { kind: 'character', id, voice: v.id, model: x.model, settings: x, text }); await loadUrls([r.path]); const f = await voiceFeat(await (await fetch(S.urls[r.path])).arrayBuffer()); out.push({ ...x, path: r.path, f, d: voiceDist(ref, f) }); };
+    for (const [i, x] of tries.entries()) { say(`Rifaccio la stessa frase: prova ${i + 1} di ${tries.length + 1}…`); try { await make(x); } catch (e) { if (!out.length && i === tries.length - 1) throw e; } }
+    out.sort((a, b) => a.d.tot - b.d.tot);
+    const best = out[0], sp = Math.min(1.15, Math.max(.85, best.f.sec / ref.sec)); // i tempi si correggono con la velocità
+    if (best.model === M && Math.abs(sp - 1) > .03) { say('Sistemo i tempi…'); try { await make({ ...best, speed: +sp.toFixed(2) }); } catch { /* resta la migliore */ } }
+    out.sort((a, b) => a.d.tot - b.d.tot); S.match = out;
+    if (cur.id !== id) return toast('Confronto della voce pronto.');
+    const pc = (a, b) => { const k = Math.round((a / b - 1) * 100); return k ? (k > 0 ? '+' : '') + k + '%' : 'uguale'; };
+    open(`<h2>Stessa frase, a confronto</h2><p class="small soft" style="margin-top:8px">“${esc(text)}”</p><div class="note"><b>Originale</b><audio controls src="${ref.url}"></audio></div><div class="list">${out.slice(0, 3).map((x, i) => `<div class="note"><b>${i ? 'Alternativa' : 'La più vicina'}</b><audio controls src="${esc(S.urls[x.path])}"></audio><p class="small soft">Tono ${pc(x.f.f0, ref.f0)}, tempi ${pc(x.f.sec, ref.sec)}, differenza di timbro ${x.d.spec.toFixed(1).replace('.', ',')}. ${VMODELS.find(m => m[0] === x.model)[1].split(',')[0]}.</p><button class="${i ? 'alt' : 'go'}" data-act="useMatch" data-arg="${i}">Usa questa</button></div>`).join('')}</div><button class="alt" data-act="close" style="margin-top:12px">Chiudi</button>`);
+  },
+  useMatch(i) { const x = S.match[i], c = D('character', cur.id), { model, stability, similarity_boost, style, speed } = x; Object.assign(c.voice, { model, settings: { model, stability, similarity_boost, style, speed } }); delete c.tryAudio; save('character', cur.id); close(); route(); toast('Impostazioni della voce salvate: valgono anche nei video.'); },
   confirmChar() { const c = D('character', cur.id); if (c.ok) { c.ok = false; save('character', cur.id); return route(); } if (!c.name?.trim()) { $('#name').focus(); return toast('Dai un nome al personaggio.'); } if (!c.face) return toast('Scegli prima il volto.'); if (!c.views?.primo_piano || !c.views?.fronte) return toast('Approva almeno volto neutro e figura intera.'); c.ok = true; save('character', cur.id, true); go('#personaggi'); toast(c.name + ' è pronto da usare.'); },
   async dupChar() { const c = structuredClone(D('character', cur.id)), to = uid(); const r = await api('copy', { to, paths: pathsIn(c) }); let t = JSON.stringify(c); for (const p of pathsIn(c)) if (r.map[p]) t = t.replaceAll(p, r.map[p]); const n = JSON.parse(t); n.name = (c.name || 'Personaggio') + ' copia'; n.ok = false; S.docs.character[to] = { id: to, kind: 'character', data: n, created_at: new Date().toISOString() }; await loadUrls(Object.values(r.map)); save('character', to, true); go('#personaggio-' + to); toast('Copia creata: cambia quello che vuoi.'); },
   dupContent() { const c = structuredClone(D('content', cur.id)); delete c.audio; delete c.audioSec; go('#contenuto-' + create('content', c)); toast('Copia creata.'); },
   async delete(kind) {
-    const id = cur.id, used = kind !== 'content' && Object.values(S.docs.content).some(d => d.data.character === id || d.data.items?.includes(id));
+    const id = cur.id, used = kind !== 'content' && Object.values(S.docs.content).some(d => d.data.character === id || d.data.scene === id || d.data.items?.includes(id));
     if (!await ask('Eliminare?', 'Vengono cancellati anche tutti i file collegati e non si possono recuperare.' + (used ? ' È usato in alcuni contenuti: le foto e i video già fatti restano.' : ''), 'Elimina')) return;
     clearTimeout(timers[kind + '/' + id]); delete pending[kind + '/' + id]; store.set('pending', pending);
     await api('remove', { kind, id }); delete S.docs[kind][id]; Object.values(S.jobs).forEach(j => { if (j.target_kind === kind && j.target_id === id) { j.slot = 'eliminato'; j.results = []; } });
-    if (kind !== 'content') Object.values(S.docs.content).forEach(d => { const c = d.data; if (c.character === id || c.items?.includes(id)) { if (c.character === id) c.character = null; c.items = (c.items || []).filter(x => x !== id); save('content', d.id); } });
-    go({ character: '#personaggi', item: '#merce', content: '#crea' }[kind]);
+    if (kind !== 'content') Object.values(S.docs.content).forEach(d => { const c = d.data; if (c.scene === id) { c.scene = null; save('content', d.id); } if (c.character === id || c.items?.includes(id)) { if (c.character === id) c.character = null; c.items = (c.items || []).filter(x => x !== id); save('content', d.id); } });
+    go({ character: '#personaggi', item: '#merce', content: '#crea', scene: '#studio' }[kind]);
   },
   addPhoto: () => $('#file').click(),
   photo(i) { const c = D('item', cur.id), p = c.photos[i]; open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button class="alt" data-act="close">Chiudi</button>${+i ? `<button class="alt" data-act="firstPhoto" data-arg="${i}">Metti per prima</button>` : ''}<button class="text danger" data-act="delPhoto" data-arg="${i}">Togli</button></div>`); },
@@ -568,13 +644,13 @@ const A = {
   pickRef(k) { const c = D('content', cur.id), l = refKeys(c, D('character', c.character)), n = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; if (!n.length) return toast('Serve almeno un\'immagine del personaggio.'); c.refs = VIEWS.map(v => v[0]).filter(x => n.includes(x)); save('content', cur.id); route(); },
   autoRefs() { const c = D('content', cur.id); delete c.refs; save('content', cur.id); route(); },
   pickItem(id) { const c = D('content', cur.id), i = (c.items ||= []).indexOf(id); if (i < 0 && c.items.length >= 5) return toast('Massimo 5 articoli per contenuto.'); i < 0 ? c.items.push(id) : c.items.splice(i, 1); save('content', cur.id); route(); },
-  async tts() { const id = cur.id, c = D('content', id), v = D('character', c.character).voice; if (!c.speech?.trim()) return toast('Scrivi cosa deve dire.'); const r = await api('tts', { kind: 'content', id, voice: v.id, model: vmodel(v), text: c.speech }); await loadUrls([r.path]); c.audio = r.path; c.audioSec = r.seconds; const need = Math.ceil(r.seconds + 1); if ((c.duration || 5) < need) { c.duration = [4, 5, 6, 8, 10, 12, 15, 20, 30].find(n => n >= need) || 30; toast(`Ho portato il video a ${c.duration} secondi per farci stare la voce.`); } save('content', id); route(); },
+  async tts() { const id = cur.id, c = D('content', id), v = D('character', c.character).voice; if (!c.speech?.trim()) return toast('Scrivi cosa deve dire.'); const r = await api('tts', { kind: 'content', id, voice: v.id, model: vmodel(v), settings: vset(v), text: c.speech }); await loadUrls([r.path]); c.audio = r.path; c.audioSec = r.seconds; const need = Math.ceil(r.seconds + 1); if ((c.duration || 5) < need) { c.duration = [4, 5, 6, 8, 10, 12, 15, 20, 30].find(n => n >= need) || 30; toast(`Ho portato il video a ${c.duration} secondi per farci stare la voce.`); } save('content', id); route(); },
   noAudio() { const c = D('content', cur.id); delete c.audio; delete c.audioSec; save('content', cur.id); route(); },
   async review() {
     const id = cur.id, c = D('content', id), ch = D('character', c.character), its = c.items.map(i => D('item', i)).filter(Boolean);
-    toast('Leggo prompt e foto…');
-    const text = [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}`, ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.note || ''}`), c.type === 'video' && c.speech ? `Battuta detta in camera${c.audio ? `, audio di ${(+c.audioSec).toFixed(1)} secondi` : ''}: "${c.speech}"` : '', `Le immagini allegate sono, in ordine: il personaggio, poi gli articoli.`, `Richiesta dell'utente: ${c.desc}`].filter(Boolean).join('\n');
-    const r = await api('review', { id: uid(), target_id: id, text, refs: [refPath(ch, 'primo_piano'), ch.views?.fronte, ...its.map(i => i.photos[0])].filter(Boolean) });
+    const sc = c.scene && D('scene', c.scene)?.image ? D('scene', c.scene) : null; toast('Leggo prompt e foto…');
+    const text = [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}`, ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.note || ''}`), c.type === 'video' && c.speech ? `Battuta detta in camera${c.audio ? `, audio di ${(+c.audioSec).toFixed(1)} secondi` : ''}: "${c.speech}"` : '', sc ? `Scenario fisso scelto, da non cambiare: ${sc.name || ''}. ${sc.desc || ''}` : '', `Le immagini allegate sono, in ordine: il personaggio, poi gli articoli${sc ? ', infine lo scenario' : ''}.`, `Richiesta dell'utente: ${c.desc}`].filter(Boolean).join('\n');
+    const r = await api('review', { id: uid(), target_id: id, text, refs: [refPath(ch, 'primo_piano'), ch.views?.fronte, ...its.map(i => i.photos[0]).slice(0, 3), sc?.image].filter(Boolean) });
     c.review = r; c.variant = null; save('content', id); refresh(); toast('Revisione pronta.');
   },
   variant(i) { const c = D('content', cur.id); c.variant = +i; c.final = c.review.varianti[i].prompt; save('content', cur.id); route(); },
@@ -601,11 +677,15 @@ document.addEventListener('input', e => {
   b ? (d[a] ||= {})[b] = v : d[a] = v;
   if (f === 'speech') delete d.audio;
   if (f === 'voice.model') delete d.tryAudio;
+  if (f === 'desc' && cur.kind === 'content') { // i pulsanti sotto si accendono mentre si scrive
+    const ok = !!(d.character && d.items?.length && d.desc.trim());
+    for (const [n, on] of [['review', S.keys.claude], ['launch', S.keys.higgsfield || (S.keys.openai && d.type !== 'video')], ['gpt', true]]) { const x = view.querySelector(`[data-act="${n}"]`); if (x) { x.disabled = !(ok && on); x.closest('section').classList.toggle('off', !ok); } }
+  }
   save(cur.kind, cur.id);
 });
 /* I pulsanti che dipendono dai campi si aggiornano uscendo dal campo */
 document.addEventListener('paste', e => {
-  const f = [...(e.clipboardData?.files || [])]; if (!$('#gfile') || !f.length) return;
+  const f = [...(e.clipboardData?.files || [])]; if (!$('#sheet #gfile') || !f.length) return;
   e.preventDefault(); importImages(f).catch(err => toast(err.message));
 });
 document.addEventListener('change', async e => {
@@ -621,7 +701,7 @@ document.addEventListener('change', async e => {
     }
     return;
   }
-  if (e.target.dataset?.f && ['content', 'item', 'settings', 'character'].includes(cur.kind)) { const next = e.target.tagName === 'SELECT'; if (next || cur.kind !== 'character' || e.target.id === 'name') setTimeout(refresh, 0); }
+  if (e.target.dataset?.f && ['content', 'item', 'settings', 'character', 'scene'].includes(cur.kind)) { const next = e.target.tagName === 'SELECT'; if (next || cur.kind !== 'character' || e.target.id === 'name') setTimeout(refresh, 0); }
 });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'lock') return; e.preventDefault();

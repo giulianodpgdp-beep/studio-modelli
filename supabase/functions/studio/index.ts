@@ -501,6 +501,7 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     const a = await fetch(v.preview_url); if (!a.ok) throw new Fail("el", "Non riesco a leggere l'anteprima della voce.");
     const f = new FormData(); f.set("model_id", "scribe_v2"); f.set("language_code", "it"); f.set("tag_audio_events", "false"); f.set("file", new File([await a.arrayBuffer()], "voce.mp3", { type: "audio/mpeg" }));
     const r = await fetch(EL + "/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": env("ELEVENLABS_API_KEY") }, body: f }), d = await r.json().catch(() => ({}));
+    if (!r.ok && /speech_to_text/.test(JSON.stringify(d))) throw new Fail("el", "Alla chiave di ElevenLabs manca il permesso Speech to Text: attivalo su ElevenLabs, nella pagina delle chiavi API, e riprova.", 409);
     if (!r.ok) throw new Fail("el", "ElevenLabs: " + String(d?.detail?.message || JSON.stringify(d.detail || r.status)).slice(0, 300), 422);
     return { preview: v.preview_url, text: d.text, words: (d.words || []).filter((x: any) => x.type === "word").map((x: any) => [x.text, x.start, x.end]), settings: v.settings || null, category: v.category, description: v.description || "", models: v.high_quality_base_model_ids || [] };
   },
