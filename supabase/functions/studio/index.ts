@@ -25,35 +25,35 @@ class Fail extends Error {
 // gli altri vengono verificati con /estimate (gratuito) prima di poter essere usati.
 type Model = { id: string; name: string; type: "image" | "video"; tier?: "bozza" | "finale"; sure?: boolean; fallback: number };
 const MODELS: Model[] = [
-  { id: "openai/gpt-image-2.6", name: "GPT Image 2.6", type: "image", fallback: 0.07 },
-  { id: "openai/gpt-image-2.6-flare", name: "GPT Image 2.6 Flare", type: "image", fallback: 0.07 },
-  { id: "openai/gpt-image-2.6-sunburst", name: "GPT Image 2.6 Sunburst", type: "image", fallback: 0.07 },
-  { id: "google/nano-banana-3", name: "Nano Banana 3", type: "image", fallback: 0.08 },
-  { id: "bytedance/seedream-5.5", name: "Seedream 5.5", type: "image", fallback: 0.05 },
+  { id: "bytedance/seedream/v5.0/pro", name: "Seedream 5.0 Pro", type: "image", sure: true, fallback: 0.054 },
   { id: "xai/grok-imagine-image-2.0", name: "Grok Image 2.0", type: "image", sure: true, fallback: 0.05 },
-  { id: "bytedance/seedance-2.6-flash/reference-to-video", name: "Seedance 2.6 Flash", type: "video", tier: "bozza", fallback: 0.12 },
-  { id: "bytedance/seedance-2.6/flash/reference-to-video", name: "Seedance 2.6 Flash", type: "video", tier: "bozza", fallback: 0.12 },
-  { id: "bytedance/seedance-2.6/reference-to-video", name: "Seedance 2.6", type: "video", tier: "finale", fallback: 0.27 },
-  { id: "bytedance/seedance-2.5/reference-to-video", name: "Seedance 2.5", type: "video", tier: "finale", sure: true, fallback: 0.46 },
+  { id: "bytedance/seedance-2.6/flash/reference-to-video", name: "Seedance 2.6 Flash", type: "video", tier: "bozza", sure: true, fallback: 0.12 },
+  { id: "bytedance/seedance-2.6/reference-to-video", name: "Seedance 2.6", type: "video", tier: "finale", sure: true, fallback: 0.27 },
+  { id: "bytedance/seedance-2.5/reference-to-video", name: "Seedance 2.5", type: "video", sure: true, fallback: 0.46 },
 ];
+// Seedream ha due indirizzi: da zero e con immagini di riferimento
+const pathOf = (j: { model: string; refs: string[] }) => j.model === "bytedance/seedream/v5.0/pro" ? j.model + (j.refs.length ? "/edit" : "/text-to-image") : j.model;
 const PATH_OK = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*){0,5}$/i;
 const FILE_OK = /^(character|item|content)\/[a-z0-9-]{1,40}\/[a-z0-9-]{1,60}\.(jpg|png|webp|mp4|wav)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const hfHeaders = () => ({ Authorization: `Key ${env("HF_API_KEY_ID")}:${env("HF_API_KEY_SECRET")}`, "Content-Type": "application/json" });
+// Higgsfield consegna una chiave unica "id:segreto"; si accettano anche i due valori separati.
+const hfKey = () => env("HF_API_KEY").replace(/^Key\s+/i, "") || (env("HF_API_KEY_ID") && env("HF_API_KEY_SECRET") ? `${env("HF_API_KEY_ID")}:${env("HF_API_KEY_SECRET")}` : "");
+const needHF = () => { if (!hfKey()) throw new Fail("missing_key", "Manca la chiave di Higgsfield. Aggiungila nei Secrets di Supabase.", 409); };
+const hfHeaders = () => ({ Authorization: "Key " + hfKey(), "Content-Type": "application/json" });
 const need = (name: string, ...keys: string[]) => {
   if (keys.some((k) => !env(k))) throw new Fail("missing_key", `Manca la chiave di ${name}. Aggiungila nei Secrets di Supabase.`, 409);
 };
 
 async function hf(path: string, init: RequestInit = {}) {
-  need("Higgsfield", "HF_API_KEY_ID", "HF_API_KEY_SECRET");
+  needHF();
   const r = await fetch(HF + path, { ...init, headers: { ...hfHeaders(), ...(init.headers || {}) } });
   const t = await r.text();
   let b: any = {};
   try { b = JSON.parse(t); } catch { b = { detail: t.slice(0, 300) }; }
   if (!r.ok) {
     const d = typeof b.detail === "string" ? b.detail : JSON.stringify(b.detail || b).slice(0, 400);
-    if (r.status === 401) throw new Fail("bad_key", "Higgsfield non riconosce la chiave. Controlla ID e segreto.", 409);
+    if (r.status === 401) throw new Fail("bad_key", "Higgsfield non riconosce la chiave. Copiala di nuovo per intero.", 409);
     if (r.status === 403) throw new Fail("no_credit", "Higgsfield ha rifiutato: di solito vuol dire saldo esaurito. " + d, 409);
     if (r.status === 429) throw new Fail("busy", "Higgsfield è occupato: riprova tra poco.", 429);
     throw new Fail("hf_" + r.status, "Higgsfield: " + d, 422);
@@ -91,7 +91,7 @@ function hfBody(j: Job, imgs: string[], audio?: string) {
   if (j.type === "video") {
     b.duration = j.duration; b.resolution = j.resolution; b.generate_audio = !!(audio || j.sound); b.bitrate_mode = "standard";
     if (audio) b.audio_urls = [audio];
-  } else { b.resolution = j.resolution; b.quality = "medium"; }
+  } else { b.resolution = j.model.includes("seedream") ? "1.5k" : "1k"; if (j.model.startsWith("xai/")) b.quality = "medium"; }
   return b;
 }
 async function price(j: Job): Promise<{ usd: number; exact: boolean; error?: string }> {
@@ -100,7 +100,7 @@ async function price(j: Job): Promise<{ usd: number; exact: boolean; error?: str
   const guess = (m?.fallback ?? (j.type === "video" ? 0.3 : 0.08)) * (j.type === "video" ? j.duration! * (j.resolution === "1080p" ? 2.5 : 1) : 1);
   const body = hfBody(j, j.refs.map((_, i) => `https://example.com/input-${i + 1}.jpg`), j.audio ? "https://example.com/voice.wav" : undefined);
   try {
-    const r = await hf("/estimate/" + j.model, { method: "POST", body: JSON.stringify(body) });
+    const r = await hf("/estimate/" + pathOf(j), { method: "POST", body: JSON.stringify(body) });
     const usd = parseFloat(r.usd);
     if (isFinite(usd)) return { usd, exact: true };
   } catch (e) {
@@ -176,7 +176,7 @@ async function run(b: any) {
   const j = cleanJob(b.job);
   const { id, target_kind: kind, target_id: tid } = b;
   if (!UUID.test(id || "") || !["character", "content"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "")) throw new Fail("bad", "Richiesta non valida.");
-  if (j.provider === "openai") need("OpenAI", "OPENAI_API_KEY"); else need("Higgsfield", "HF_API_KEY_ID", "HF_API_KEY_SECRET");
+  if (j.provider === "openai") need("OpenAI", "OPENAI_API_KEY"); else needHF();
   const old = await db.from("studio_jobs").select().eq("id", id).maybeSingle();
   if (old.data) return old.data;
   const [p, spent, s] = await Promise.all([price(j), monthSpend(), settings()]);
@@ -197,7 +197,7 @@ async function run(b: any) {
   try {
     const imgs = await Promise.all(j.refs.map(toHF));
     const audio = j.audio ? await toHF(j.audio) : undefined;
-    const r = await hf("/" + j.model, { method: "POST", headers: { "Idempotency-Key": id }, body: JSON.stringify(hfBody(j, imgs, audio)) });
+    const r = await hf("/" + pathOf(j), { method: "POST", headers: { "Idempotency-Key": id }, body: JSON.stringify(hfBody(j, imgs, audio)) });
     if (!UUID.test(r.request_id || "") && !/^[\w-]{6,80}$/.test(r.request_id || "")) throw new Fail("hf", "Risposta inattesa da Higgsfield.");
     return await setJob(id, { status: "running", request_id: r.request_id });
   } catch (e) {
@@ -317,7 +317,7 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     if (d.error || j.error) throw new Fail("db", (d.error || j.error)!.message, 500);
     return {
       docs: d.data, jobs: j.data, spent,
-      keys: { higgsfield: !!(env("HF_API_KEY_ID") && env("HF_API_KEY_SECRET")), elevenlabs: !!env("ELEVENLABS_API_KEY"), claude: !!env("ANTHROPIC_API_KEY"), openai: !!env("OPENAI_API_KEY") },
+      keys: { higgsfield: !!hfKey(), elevenlabs: !!env("ELEVENLABS_API_KEY"), claude: !!env("ANTHROPIC_API_KEY"), openai: !!env("OPENAI_API_KEY") },
       models: MODELS.map(({ id, name, type, tier, sure }) => ({ id, name, type, tier, sure: !!sure })),
     };
   },
@@ -375,7 +375,7 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     return { jobs, spent: await monthSpend() };
   },
   async engines(b) {
-    need("Higgsfield", "HF_API_KEY_ID", "HF_API_KEY_SECRET");
+    needHF();
     const extra = (b.extra || []).filter((m: any) => PATH_OK.test(m?.id || "") && ["image", "video"].includes(m.type)).slice(0, 4);
     const list = await Promise.all([...MODELS, ...extra].map(async (m: any) => {
       const p = await price(cleanJob({ type: m.type, model: m.id, prompt: "studio portrait", refs: ["character/x/a.jpg"], aspect: "9:16", duration: 5 }));

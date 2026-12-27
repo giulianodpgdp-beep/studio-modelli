@@ -89,7 +89,7 @@ function engine(type, tier) {
   if (chosen) return chosen;
   const ok = (s.engines || []).filter(e => e.ok && e.type === type), sure = S.models.find(m => m.type === type && m.sure)?.id;
   if (type === 'image') return ok[0]?.id || (S.keys.openai && !S.keys.higgsfield ? 'openai' : sure);
-  return ok.find(e => e.tier === tier)?.id || ok[0]?.id || sure;
+  return ok.find(e => e.tier === tier)?.id || S.models.find(m => m.type === type && m.tier === tier)?.id || sure;
 }
 async function checkEngines() {
   const r = await api('engines', { extra: set().extra || [] });
@@ -224,7 +224,7 @@ function vGallery() {
 function vSettings() {
   const s = set(), cap = s.cap ?? 60, list = s.engines || [], ok = t => list.filter(e => e.type === t && e.ok).map(e => [e.id, `${e.name}${e.usd ? ` (${usd(t === 'video' ? e.usd / 5 : e.usd)}${t === 'video' ? ' al secondo' : ''})` : ''}`]);
   const sel = (f, label, t, tier) => { const cur = engine(t, tier), o = ok(t); if (t === 'image' && S.keys.openai) o.push(['openai', 'GPT Image, chiave OpenAI']); if (cur && !o.some(x => x[0] === cur)) o.push([cur, nameOf(cur) + ' (da verificare)']); return `<label for="${f}">${label}</label><select id="${f}" data-f="${f}">${opt(o, cur)}</select>`; };
-  const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY_ID e HF_API_KEY_SECRET', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'revisione del prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['openai', 'OpenAI', 'facoltativo, solo immagini', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
+  const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'revisione del prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['openai', 'OpenAI', 'facoltativo, solo immagini', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
   view.innerHTML = `<h1>Conti</h1>
   <section><header><h2>Spesa di questo mese</h2></header><div class="big">${usd(S.spent)}</div><div class="meter"><i class="${S.spent > cap * .8 ? 'hot' : ''}" style="width:${Math.min(100, cap ? S.spent / cap * 100 : 100)}%"></i></div>
     <p class="small soft">Somma delle stime di immagini, video e revisioni. Il piano ElevenLabs è a parte; per il conto esatto valgono i siti dei servizi.</p>
