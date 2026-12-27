@@ -1,6 +1,6 @@
 # Model Studio
 
-App personale: crea personaggi, abbina una voce e genera foto e video con la merce.
+App personale: crea personaggi, abbina una voce e genera foto e video con i prodotti.
 
 - `index.html`, `app.js`, `style.css`: l'app, pubblicata con GitHub Pages
 - `supabase/functions/studio/index.ts`: il motore, su Supabase Edge Functions

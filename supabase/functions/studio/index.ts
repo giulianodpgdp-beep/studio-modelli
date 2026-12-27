@@ -184,7 +184,7 @@ async function runOpenAI(id: string, j: Job, kind: string, tid: string) {
 async function run(b: any) {
   const j = cleanJob(b.job);
   const { id, target_kind: kind, target_id: tid } = b;
-  if (!UUID.test(id || "") || !["character", "content", "scene"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "")) throw new Fail("bad", "Richiesta non valida.");
+  if (!UUID.test(id || "") || !["character", "content", "scene", "item"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "")) throw new Fail("bad", "Richiesta non valida.");
   if (j.provider === "openai") need("OpenAI", "OPENAI_API_KEY"); else needHF();
   const old = await db.from("studio_jobs").select().eq("id", id).maybeSingle();
   if (old.data) return old.data;
@@ -387,7 +387,7 @@ async function check(b: any) {
 // Immagine fatta fuori dall'app (abbonamento ChatGPT) e riportata qui: vale come una generazione a costo zero
 async function importImage(b: any) {
   const { id, target_kind: kind, target_id: tid, path } = b;
-  if (!UUID.test(id || "") || !["character", "content", "scene"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "") || !FILE_OK.test(path || "") || !path.startsWith(`${kind}/${tid}/`)) throw new Fail("bad", "Richiesta non valida.");
+  if (!UUID.test(id || "") || !["character", "content", "scene", "item"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "") || !FILE_OK.test(path || "") || !path.startsWith(`${kind}/${tid}/`)) throw new Fail("bad", "Richiesta non valida.");
   await getFile(path);
   const { data, error } = await db.from("studio_jobs").insert({
     id, type: "image", status: "done", provider: b.from === "upload" ? "upload" : "chatgpt", model: b.from === "upload" ? "upload" : "chatgpt", target_kind: kind, target_id: tid, slot: String(b.slot || "").slice(0, 40) || null,

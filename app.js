@@ -154,7 +154,7 @@ const refPath = (ch, k) => ch.views?.[k] || ch.face;
 
 function vCharacters() {
   const all = Object.values(S.docs.character).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<div class="set">${SCENE}<span class="brand">Model Studio</span><div class="say"><h1>${all.length ? 'I tuoi personaggi' : 'Il set è pronto'}</h1><p>${all.length ? 'Scegline uno da perfezionare, oppure portane un altro sul set.' : 'Crea il primo personaggio: lo vestirai con la tua merce ogni volta che vuoi.'}</p><button class="go" data-act="newChar">Crea un personaggio</button></div></div>${keyNote('higgsfield')}
+  view.innerHTML = `<div class="set">${SCENE}<span class="brand">Model Studio</span><div class="say"><h1>${all.length ? 'I tuoi personaggi' : 'Il set è pronto'}</h1><p>${all.length ? 'Scegline uno da perfezionare, oppure portane un altro sul set.' : 'Crea il primo personaggio: lo vestirai con i tuoi prodotti ogni volta che vuoi.'}</p><button class="go" data-act="newChar">Crea un personaggio</button></div></div>${keyNote('higgsfield')}
   ${all.length ? `<div class="film">${all.map(d => shot('go', '#personaggio-' + d.id, d.data.face ? media(d.data.face) : '<span class="fill">Volto da scegliere</span>', d.data.name || 'Senza nome', d.data.ok ? 'Pronto' : 'In costruzione', d.data.ok)).join('')}</div>` : ''}`;
 }
 const helpRow = c => `<div class="row" style="margin-top:12px"><button class="alt" data-act="help" ${S.keys.claude ? '' : 'disabled'}>Scrivilo con Claude</button>${c.before ? '<button class="text" data-act="undoPrompt">Rimetti il testo di prima</button>' : ''}</div>`;
@@ -228,7 +228,18 @@ const PHOTOS = {
 PHOTOS.Accessorio = PHOTOS.Altro = [['fronte', 'Fronte', 'Tutto dentro la foto, sfondo pulito.', 1, 'front view'], ['dettaglio', 'Dettaglio che lo distingue', 'Chiusura, logo, incisione o materiale, da vicino.', 1, 'the distinctive detail and material'], ['indossato', 'Indossato', 'Addosso, senza viso: fa capire quanto è grande.', 1, 'worn: real size and position; ignore whoever is wearing it'], ['retro', 'Retro', 'Girato dall\'altra parte.', 0, 'back view'], ['lato', 'Di lato', 'Fa vedere lo spessore.', 0, 'side view']];
 const slotsOf = it => PHOTOS[it.cat] || [];
 /* Le foto con il loro ruolo, nell'ordine di importanza; quelle senza ruolo in fondo */
-function itPhotos(it) { const o = slotsOf(it).map(x => x[0]), at = p => { const i = o.indexOf(it.tags?.[p]); return i < 0 ? 99 : i; }; return [...(it.photos || [])].sort((a, b) => at(a) - at(b)).map(p => ({ path: p, slot: slotsOf(it).find(x => x[0] === it.tags?.[p]) })); }
+/* Ogni foto allegata può avere la sua versione ottimizzata: l'originale resta sempre */
+const optSlot = p => 'o-' + p.split('/').pop().split('.')[0];
+const optsOf = (id, p) => jobsOf('item', id, optSlot(p));
+const optNew = (id, p) => D('item', id).opt?.[p] ? null : optsOf(id, p).find(j => j.results.length)?.results[0];
+const optTodo = id => (D('item', id).photos || []).filter(p => !D('item', id).opt?.[p] && !optsOf(id, p).some(j => running(j) || j.results.length));
+const optWait = id => (D('item', id).photos || []).filter(p => optNew(id, p));
+const RATIOS = { '9:16': 9 / 16, '3:4': 3 / 4, '1:1': 1, '4:3': 4 / 3, '16:9': 16 / 9 };
+async function optJob(it, p, extra) {
+  await loadUrls([p]); const i = await createImageBitmap(await (await fetch(S.urls[p])).blob()), ar = i.width / i.height, x = slotsOf(it).find(v => v[0] === it.tags?.[p]), near = ['dettaglio', 'tessuto', 'suola'].includes(x?.[0]), worn = x?.[0] === 'indossato';
+  return { ...jobBase('image'), refs: [p], aspect: Object.keys(RATIOS).sort((a, b) => Math.abs(Math.log(ar / RATIOS[a])) - Math.abs(Math.log(ar / RATIOS[b])))[0], prompt: `Ritocca questa fotografia di un prodotto vero in vendita${it.name ? ` ("${it.name.trim()}"${it.cat ? ', ' + it.cat.toLowerCase() : ''})` : ''}. Il prodotto deve restare identico: stessa forma, taglio, lunghezza e proporzioni, stesso colore, stesso tessuto e trama, stesse cuciture, bottoni, zip, tasche, etichette, stampe, loghi e scritte, tutti nella stessa posizione. Non aggiungere, non togliere e non inventare niente; se un dettaglio non si vede, lascialo com'è. Mantieni lo stesso lato e la stessa inquadratura${x ? ` (${x[1].toLowerCase()})` : ''}. Migliora solo la fotografia: sfondo uniforme grigio chiarissimo, luce da studio morbida e uniforme, colore fedele senza dominanti, nitidezza, linee dritte${near ? ', dettaglio a fuoco che riempie la foto come nell\'originale' : ', prodotto centrato e intero con un po\' di margine, ombra leggera a terra'}. Togli pieghe da imballo, pelucchi, polvere, riflessi e oggetti intorno${worn ? '. Chi lo indossa resta com\'è, dal collo in giù, senza viso' : ', compresi gruccia e mani se si vedono'}.${it.note ? ' Dettagli da rispettare: ' + it.note + '.' : ''} Risultato: una sola fotografia realistica da catalogo, senza testo.${extra ? ' ' + extra : ''}` };
+}
+function itPhotos(it) { const o = slotsOf(it).map(x => x[0]), at = p => { const i = o.indexOf(it.tags?.[p]); return i < 0 ? 99 : i; }; return [...(it.photos || [])].sort((a, b) => at(a) - at(b)).map(p => ({ path: it.opt?.[p] || p, orig: p, slot: slotsOf(it).find(x => x[0] === it.tags?.[p]) })); }
 const itMain = it => itPhotos(it)[0]?.path;
 const itMissing = it => slotsOf(it).filter(x => x[3] && !(it.photos || []).some(p => it.tags?.[p] === x[0]));
 /* Quali foto del capo mandare: il retro e il capo aperto solo se la scena li mostra */
@@ -239,24 +250,26 @@ function itSend(it, c, n) {
 }
 function vItems() {
   const all = Object.values(S.docs.item).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<h1>Merce</h1><p class="soft">I capi veri che il personaggio indosserà. Per ognuno ti dico quali foto allegare.</p>
-  <div class="film">${shot('newItem', '', '<span class="fill">Aggiungi un articolo</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#articolo-' + d.id, itMain(d.data) ? media(itMain(d.data)) : '<span class="fill">Senza foto</span>', d.data.name || 'Senza nome', !d.data.photos?.length ? 'Foto da allegare' : itMissing(d.data).length ? (itMissing(d.data).length === 1 ? 'Manca 1 foto' : `Mancano ${itMissing(d.data).length} foto`) : d.data.cat || '')).join('')}</div>`;
+  view.innerHTML = `<h1>Prodotti</h1><p class="soft">I capi veri che il personaggio indosserà. Per ognuno ti dico quali foto allegare, poi le ottimizzi.</p>
+  <div class="film">${shot('newItem', '', '<span class="fill">Aggiungi un prodotto</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#articolo-' + d.id, itMain(d.data) ? media(itMain(d.data)) : '<span class="fill">Senza foto</span>', d.data.name || 'Senza nome', !d.data.photos?.length ? 'Foto da allegare' : itMissing(d.data).length ? (itMissing(d.data).length === 1 ? 'Manca 1 foto' : `Mancano ${itMissing(d.data).length} foto`) : d.data.cat || '')).join('')}</div>`;
 }
 function vItem(id) {
   const c = D('item', id); if (!c) return go('#merce');
-  const sl = slotsOf(c), ph = itPhotos(c), miss = itMissing(c), extra = ph.filter(x => !x.slot), row = ([k, t, how, need]) => { const p = ph.find(x => x.slot?.[0] === k)?.path; return `<button class="pick" data-act="${p ? 'photo' : 'addPhoto'}" data-arg="${p ? esc(p) : k}">${p ? `<img src="${esc(S.urls[p] || '')}" alt="">` : '<i class="plus" aria-hidden="true"></i>'}<span><b>${t}${p ? '' : need ? ' <em class="need">Serve</em>' : ' <em class="soft">Utile</em>'}</b>${p ? 'Allegata. Tocca per vederla o cambiarla.' : how}</span></button>`; };
-  view.innerHTML = `<a href="#merce" class="back">Tutta la merce</a><h1>${esc(c.name || 'Nuovo articolo')}</h1>
+  const sl = slotsOf(c), ph = itPhotos(c), miss = itMissing(c), extra = ph.filter(x => !x.slot), todoO = optTodo(id), waitO = optWait(id), state = p => c.opt?.[p] ? 'Ottimizzata. Tocca per confrontarla.' : optNew(id, p) ? '<b class="need">Da approvare:</b> tocca per confrontarla.' : optsOf(id, p).some(running) ? 'Ottimizzo la foto…' : optsOf(id, p)[0]?.status === 'failed' ? 'Ottimizzazione non riuscita: tocca per riprovare.' : 'Allegata, da ottimizzare.', row = ([k, t, how, need]) => { const f = ph.find(x => x.slot?.[0] === k), p = f?.orig; return `<button class="pick" data-act="${p ? 'photo' : 'addPhoto'}" data-arg="${p ? esc(p) : k}">${p ? `<img src="${esc(S.urls[f.path] || '')}" alt="">` : '<i class="plus" aria-hidden="true"></i>'}<span><b>${t}${p ? '' : need ? ' <em class="need">Serve</em>' : ' <em class="soft">Utile</em>'}</b>${p ? state(p) : how}</span></button>`; };
+  view.innerHTML = `<a href="#merce" class="back">Tutti i prodotti</a><h1>${esc(c.name || 'Nuovo prodotto')}</h1>
   <label for="iname">Nome</label><input id="iname" data-f="name" value="${esc(c.name)}" maxlength="60" placeholder="Giacca in lana nera">
   <label for="icat">Categoria</label><select id="icat" data-f="cat">${opt([['', 'Scegli'], ...CATS], c.cat)}</select>
   <section style="margin-top:28px"><header><h2>Foto da allegare</h2>${sl.length ? `<span class="soft small">${miss.length ? (miss.length === 1 ? 'Ne manca 1' : `Ne mancano ${miss.length}`) : 'Complete'}</span>` : ''}</header>
     ${sl.length ? `<p class="soft small">Le foto con “Serve” sono indispensabili: quello che il motore non vede, se lo inventa.</p><div class="list">${sl.map(row).join('')}</div>` : '<p>Scegli la categoria: ti dico quali foto servono e come scattarle.</p>'}
-    ${extra.length ? `<h3>Altre foto</h3><div class="film">${extra.map(x => shot('photo', x.path, media(x.path), 'Da assegnare')).join('')}</div>` : ''}
+    ${extra.length ? `<h3>Altre foto</h3><div class="film">${extra.map(x => shot('photo', x.orig, media(x.path), 'Da assegnare', c.opt?.[x.orig] ? 'Ottimizzata' : optNew(id, x.orig) ? 'Da approvare' : '')).join('')}</div>` : ''}
     <div class="row"><button class="go" data-act="addPhoto">Allega più foto insieme</button></div><input type="file" id="file" accept="image/*" multiple hidden>
     <details><summary>Come scattarle bene</summary><ul class="tips"><li>Luce del giorno uniforme, senza flash e senza ombre nette.</li><li>Sfondo chiaro e vuoto, un solo capo per foto.</li><li>Capo stirato, dritto e tutto dentro l'inquadratura.</li><li>Telefono all'altezza del capo, non dall'alto in basso.</li><li>Stessa luce per tutte, così il colore non cambia.</li><li>Niente filtri: il colore deve essere quello vero.</li></ul></details></section>
   <section><header><h2>Quello che le foto non dicono</h2></header>
     <label for="ifit">Taglia e vestibilità</label><input id="ifit" data-f="fit" value="${esc(c.fit)}" maxlength="200" placeholder="Taglia M, morbida, lunga fino ai fianchi">
     <label for="inote">Dettagli da rispettare</label><textarea id="inote" data-f="note" style="min-height:70px" placeholder="Bottoni dorati, logo piccolo sul petto a sinistra">${esc(c.note)}</textarea></section>
-  <div class="row"><button data-act="useItem" ${c.photos?.length ? '' : 'disabled'}>Crea un contenuto</button><button class="text danger" data-act="delete" data-arg="item">Elimina</button></div>${c.photos?.length && miss.length ? `<p class="small soft" style="margin-top:12px">Puoi già provare, ma mancano: ${miss.map(x => x[1].toLowerCase()).join(', ')}.</p>` : ''}`;
+  <section><header><h2>Ottimizza le immagini</h2>${c.photos?.length ? `<span class="soft small">${Object.keys(c.opt || {}).filter(p => c.photos.includes(p)).length} di ${c.photos.length}</span>` : ''}</header>
+    <p class="soft small">Rifaccio ogni foto allegata uguale ma perfezionata: sfondo pulito, luce da studio, niente pieghe o oggetti intorno. L'originale resta sempre.</p>
+    <div class="row">${waitO.length ? `<button class="go" data-act="compare" data-arg="${esc(waitO[0])}">${waitO.length === 1 ? 'Confronta la nuova' : `Confronta le ${waitO.length} nuove`}</button>` : ''}<button class="${waitO.length ? 'alt' : 'go'}" data-act="optimize" ${todoO.length ? '' : 'disabled'}>Ottimizza immagini</button>${c.from && D('content', c.from) ? `<button class="alt" data-act="useItem" ${c.photos?.length ? '' : 'disabled'}>Torna al contenuto</button>` : ''}<button class="text danger" data-act="delete" data-arg="item">Elimina prodotto</button></div>${c.photos?.length && miss.length ? `<p class="small soft" style="margin-top:12px">Mancano ancora: ${miss.map(x => x[1].toLowerCase()).join(', ')}.</p>` : ''}</section>`;
 }
 
 /* ---------- studio: gli scenari ---------- */
@@ -306,7 +319,7 @@ const sceneJob = c => { const t = (c.desc || '').trim(); if (!t) { toast('Descri
 /* ---------- crea ---------- */
 function vCreateList() {
   const all = Object.values(S.docs.content).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<h1>Crea contenuto</h1><p class="soft">Scegli personaggio, scenario e merce, poi descrivi la scena.</p><button class="go" data-act="newContent">Nuovo contenuto</button>
+  view.innerHTML = `<h1>Crea contenuto</h1><p class="soft">Scegli personaggio, scenario e prodotti, poi descrivi la scena.</p><button class="go" data-act="newContent">Nuovo contenuto</button>
   <div class="film">${all.map(d => { const j = jobsOf('content', d.id).find(x => x.results.length), n = (d.data.items || []).map(i => D('item', i)?.name).filter(Boolean).join(', '); return shot('go', '#contenuto-' + d.id, j ? media(j.results[0]) : '<span class="fill">Bozza</span>', n || d.data.desc || 'Bozza', D('character', d.data.character)?.name || ''); }).join('') || '<p>Ancora nessun contenuto.</p>'}</div>`;
 }
 function vContent(id) {
@@ -315,7 +328,7 @@ function vContent(id) {
   view.innerHTML = `<a href="#crea" class="back">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
   <section><header><h2>Chi</h2></header><div class="list">${chars.map(d => `<button class="pick" data-act="pickChar" data-arg="${d.id}" aria-pressed="${c.character === d.id}"><img src="${esc(S.urls[d.data.face])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}${d.data.voice ? ', con voce' : ''}</span></button>`).join('') || '<p>Serve prima un personaggio con un volto scelto.</p><a class="button alt" href="#personaggi">Vai ai personaggi</a>'}</div></section>
   <section><header><h2>Dove</h2></header><div class="list"><button class="pick" data-act="pickScene" data-arg="" aria-pressed="${!sc}"><span><b>Sfondo creato dall'AI</b>Ogni volta diverso, segue la tua descrizione della scena</span></button>${Object.values(S.docs.scene).filter(d => d.data.image).map(d => `<button class="pick" data-act="pickScene" data-arg="${d.id}" aria-pressed="${c.scene === d.id}"><img src="${esc(S.urls[d.data.image])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}, sempre lo stesso sfondo</span></button>`).join('')}</div><button class="alt" data-act="newScene">Crea uno scenario</button></section>
-  <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[itMain(d.data)])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${itMissing(d.data).length ? 'Mancano: ' + itMissing(d.data).map(x => x[1].toLowerCase()).join(', ') : esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
+  <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[itMain(d.data)])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${itMissing(d.data).length ? 'Mancano: ' + itMissing(d.data).map(x => x[1].toLowerCase()).join(', ') : esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Aggiungi un prodotto</button></section>
   <section><header><h2>Che contenuto</h2></header>
     ${seg('type', [['image', 'Foto'], ['video', 'Video']], c.type)}
     <div class="two"><div><label for="asp">Formato</label><select id="asp" data-f="aspect">${opt([['9:16', 'Verticale (Reel)'], ['3:4', 'Ritratto'], ['1:1', 'Quadrato'], ['16:9', 'Orizzontale']], c.aspect)}</select></div>
@@ -355,8 +368,9 @@ function costInfo(x) {
   if (x.type === 'review') return { group: 'Testi e controlli con Claude', what: { controllo: 'Controllo delle immagini', revisione: 'Revisione del prompt', 'aiuto voce': 'Descrizione della voce', aiuto: 'Descrizione scritta insieme' }[x.slot] || (t === 'content' ? 'Testo o revisione del contenuto' : 'Testo o controllo'), name };
   if (t === 'character') return { group: 'Personaggi', what: x.slot === 'proposta' ? 'Proposta di volto' : view || 'Immagine del personaggio', name };
   if (t === 'scene') return { group: 'Scenari', what: x.slot === 'proposta' ? 'Proposta di scenario' : side || 'Immagine dello scenario', name };
+  if (t === 'item') return { group: 'Foto dei prodotti', what: 'Foto ottimizzata', name };
   const its = (D('content', x.target_id)?.items || []).map(i => D('item', i)?.name).filter(Boolean).join(', ');
-  return x.type === 'video' ? { group: 'Video', what: `Video di ${x.duration || '?'} secondi${x.resolution ? ', ' + x.resolution : ''}`, name: its } : { group: 'Foto con la merce', what: 'Foto', name: its };
+  return x.type === 'video' ? { group: 'Video', what: `Video di ${x.duration || '?'} secondi${x.resolution ? ', ' + x.resolution : ''}`, name: its } : { group: 'Foto con i prodotti', what: 'Foto', name: its };
 }
 const SERVICE = { higgsfield: 'Higgsfield', claude: 'Claude', openai: 'OpenAI', elevenlabs: 'ElevenLabs' };
 /* Canone ElevenLabs del mese: 1 $ il primo mese, poi 6 $; si può correggere */
@@ -490,7 +504,7 @@ function helpSheet(wait) {
   open(`<h2>Scriviamolo insieme</h2>${r ? `<p class="small soft" style="margin-top:10px">Hai chiesto: ${esc(last.me)}</p><p>${esc(r.messaggio)}</p>
     <div class="list">${r.proposte.map((p, i) => `<div class="note"><b>${esc(p.nome)}</b><p style="margin:6px 0 12px">${esc(p.prompt)}</p>${p.battuta && c.type === 'video' ? `<p class="small soft">Battuta: ${esc(p.battuta)}</p>` : ''}<button class="alt" data-act="useHelp" data-arg="${i}">Usa questo</button></div>`).join('')}</div>
     ${r.domande.map((q, i) => `<label>${esc(q.domanda)}</label><div class="chips">${q.opzioni.map((o, k) => `<button class="alt" data-act="helpPick" data-arg="${i}|${k}">${esc(o)}</button>`).join('')}</div>`).join('')}`
-    : `<p style="margin-top:8px">${voce ? 'Racconta che voce immagini, anche in due parole: Claude la descrive per ElevenLabs, tenendo conto del personaggio.' : cur.kind === 'character' ? 'Racconta chi hai in mente, anche in due parole: Claude scrive la descrizione completa.' : cur.kind === 'scene' ? 'Racconta il posto che immagini, anche in due parole: Claude lo descrive per intero, parete per parete.' : 'Racconta la scena che vuoi, anche in due parole: Claude guarda personaggio e merce e scrive la descrizione completa.'}</p>`}
+    : `<p style="margin-top:8px">${voce ? 'Racconta che voce immagini, anche in due parole: Claude la descrive per ElevenLabs, tenendo conto del personaggio.' : cur.kind === 'character' ? 'Racconta chi hai in mente, anche in due parole: Claude scrive la descrizione completa.' : cur.kind === 'scene' ? 'Racconta il posto che immagini, anche in due parole: Claude lo descrive per intero, parete per parete.' : 'Racconta la scena che vuoi, anche in due parole: Claude guarda personaggio e prodotti e scrive la descrizione completa.'}</p>`}
     <label for="idea">${r ? 'Rispondi o chiedi una modifica' : 'La tua idea'}</label><textarea id="idea" data-f="${draft}" style="min-height:80px" placeholder="${r ? voce ? 'La prima, ma più lenta e profonda' : 'La prima, ma con capelli più corti' : voce ? 'Calda e naturale, come un\'amica che dà un consiglio' : cur.kind === 'character' ? 'Ragazza mediterranea, aria sicura, adatta a capi eleganti' : cur.kind === 'scene' ? 'Atelier napoletano luminoso, elegante ma semplice, con una sedia' : 'Mattina a Napoli, si infila la giacca prima di uscire'}">${esc(c[draft])}</textarea>
     <div class="row" style="margin-top:12px"><button class="go" data-act="askClaude" ${wait ? 'disabled' : ''}>${wait ? 'Claude sta scrivendo…' : 'Chiedi a Claude'}</button><button class="alt" data-act="close">Chiudi</button>${r ? '<button class="text" data-act="helpReset">Ricomincia da capo</button>' : ''}</div>`);
 }
@@ -519,7 +533,7 @@ async function refSheet(paths) {
   return cv;
 }
 async function imgPrint(b) { const i = await createImageBitmap(b), c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0, 16, 16); return [i.width / i.height, x.getImageData(0, 0, 16, 16).data]; }
-const samePic = (a, b) => Math.abs(a[0] - b[0]) < .02 && a[1].reduce((t, v, i) => t + Math.abs(v - b[1][i]), 0) / a[1].length < 2;
+const samePic = (a, b, max = 2) => Math.abs(a[0] - b[0]) < .02 && a[1].reduce((t, v, i) => t + Math.abs(v - b[1][i]), 0) / a[1].length < max;
 async function importImages(files) {
   const g = G; if (!g || g.busy) return;
   const list = [...files].filter(f => !f.type || f.type.startsWith('image/')).slice(0, 6); if (!list.length) return toast('Non ho trovato un\'immagine da incollare.');
@@ -534,6 +548,7 @@ async function importImages(files) {
     }
   } finally { g.busy = false; if (last) route(); }
   if (cur.id !== g.id) return toast('Immagine salvata.');
+  if (g.src) { A.compare(g.src, last); return toast('Confrontala con l\'originale.'); }
   if (g.kind === 'scene') {
     const c = D('scene', g.id); let m = 'Foto salvata: toccala per usarla.';
     if (g.slot === 'foto') { c.extra = [...(c.extra || []), ...paths]; m = paths.length === 1 ? 'Foto allegata: toccala e di\' cosa mostra.' : paths.length + ' foto allegate: toccale e di\' cosa mostra ognuna.'; }
@@ -643,18 +658,19 @@ const A = {
   async gpt(slot) {
     const { kind, id } = cur, c = D(kind, id), extra = $('#fix')?.value.trim();
     if (kind === 'character' && slot !== 'proposta' && !c.face) return toast('Scegli prima il volto.');
-    const job = kind === 'content' ? contentJob(c, 3).job : kind === 'scene' ? (slot === 'proposta' ? sceneJob(c) : sideJob(c, slot, extra)) : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
+    const src = kind === 'item' && c.photos.find(p => optSlot(p) === slot);
+    const job = src ? await optJob(c, src, extra) : kind === 'content' ? contentJob(c, 3).job : kind === 'scene' ? (slot === 'proposta' ? sceneJob(c) : sideJob(c, slot, extra)) : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
     const refs = job.refs, n = refs.length, what = kind === 'character' && VIEWS.find(v => v[0] === slot), side = kind === 'scene' && SIDES.find(v => v[0] === slot);
     const prompt = !n ? `Crea un'immagine in formato ${job.aspect}.\n\n${job.prompt}` : [
       `Ti allego una foto${n > 1 ? ` con ${n} riquadri numerati` : ''}. Se in questo messaggio non vedi nessuna foto allegata, non creare niente e chiedimela.`,
-      side ? '' : `Crea un'immagine in formato ${job.aspect} partendo dalla foto: la persona deve restare esattamente la stessa. Tieni identici forma del viso, occhi, naso, bocca, sopracciglia, nei, attaccatura e volume dei capelli, età, corporatura e carnagione. Non abbellirla, non ringiovanirla e non reinterpretarla.`,
+      side || src ? '' : `Crea un'immagine in formato ${job.aspect} partendo dalla foto: la persona deve restare esattamente la stessa. Tieni identici forma del viso, occhi, naso, bocca, sopracciglia, nei, attaccatura e volume dei capelli, età, corporatura e carnagione. Non abbellirla, non ringiovanirla e non reinterpretarla.`,
       n > 1 ? 'I riquadri servono solo da riferimento: il risultato è una sola foto, senza riquadri e senza numeri.' : '',
-      what ? `Cambia solo inquadratura ed espressione: ${what[2]}. ${LOOK}${extra ? ' ' + extra : ''}` : (side ? `Crea un'immagine in formato ${job.aspect}. ` : '') + job.prompt].filter(Boolean).join('\n\n');
-    const g = G = { slot, kind, id, prompt, refs, url: 'https://chatgpt.com/?' + (n ? '' : 'hints=picture_v2&') + 'q=' + encodeURIComponent(prompt) };
+      what ? `Cambia solo inquadratura ed espressione: ${what[2]}. ${LOOK}${extra ? ' ' + extra : ''}` : (side || src ? `Crea un'immagine in formato ${job.aspect}. ` : '') + job.prompt].filter(Boolean).join('\n\n');
+    const g = G = { slot, kind, id, prompt, refs, src, url: 'https://chatgpt.com/?' + (n ? '' : 'hints=picture_v2&') + 'q=' + encodeURIComponent(prompt) };
     const step = (k, t, b) => `<div class="note"><b>${k}. ${t}</b>${b}</div>`, row = b => `<div class="row" style="margin-top:10px">${b}</div>`, copy = '<button class="alt" data-act="gptCopy">Copia il prompt</button>';
-    open(`<h2>Crea con ChatGPT</h2>${what ? `<p style="margin-top:8px"><b>Immagine: ${what[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
+    open(`<h2>${src ? 'Ottimizza' : 'Crea'} con ChatGPT</h2>${what ? `<p style="margin-top:8px"><b>Immagine: ${what[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
       ${!n ? step(1, 'Invia il prompt', row(`<button class="go" data-act="gptOpen">Apri ChatGPT</button>${copy}`))
-        : step(1, 'Porta la foto in ChatGPT', `<div class="carry"><span id="gprev"></span><p>${phone ? 'Scegli ChatGPT dall\'elenco. Prima di inviare controlla che la foto ci sia; se manca il testo, incollalo: è già copiato.' : 'La foto viene copiata e il prompt è già scritto. In ChatGPT clicca nella casella, premi <b>Ctrl+V</b>, aspetta di vedere la foto e poi invia. Se il testo è partito da solo, ChatGPT ti chiede la foto: incollala nella risposta.'}</p></div><p class="small"><b>Senza la foto ChatGPT inventa ${side ? 'un altro posto' : 'un\'altra persona'}.</b></p>${row(`${phone ? '<button class="go" data-act="gptShare">Condividi con ChatGPT</button>' : '<button class="go" data-act="gptOpen">Copia la foto e apri ChatGPT</button>'}<button class="alt" data-act="gptSave">Scarica la foto</button>${copy}`)}`)}
+        : step(1, 'Porta la foto in ChatGPT', `<div class="carry"><span id="gprev"></span><p>${phone ? 'Scegli ChatGPT dall\'elenco. Prima di inviare controlla che la foto ci sia; se manca il testo, incollalo: è già copiato.' : 'La foto viene copiata e il prompt è già scritto. In ChatGPT clicca nella casella, premi <b>Ctrl+V</b>, aspetta di vedere la foto e poi invia. Se il testo è partito da solo, ChatGPT ti chiede la foto: incollala nella risposta.'}</p></div><p class="small"><b>Senza la foto ChatGPT inventa ${src ? 'un altro prodotto' : side ? 'un altro posto' : 'un\'altra persona'}.</b></p>${row(`${phone ? '<button class="go" data-act="gptShare">Condividi con ChatGPT</button>' : '<button class="go" data-act="gptOpen">Copia la foto e apri ChatGPT</button>'}<button class="alt" data-act="gptSave">Scarica la foto</button>${copy}`)}`)}
       ${step(2, 'Riporta qui l\'immagine', row('<button data-act="gptPick">Scegli il file</button><button class="alt" data-act="gptPaste">Incolla</button>'))}</div>
       <input type="file" id="gfile" accept="image/*" multiple hidden><details><summary>Prompt per ChatGPT</summary><p class="small" style="white-space:pre-wrap">${esc(prompt)}</p></details><button class="alt" data-act="close">Chiudi</button>`);
     // la foto si prepara subito: copia e condivisione partono solo se è già pronta
@@ -687,7 +703,7 @@ const A = {
   async gptPaste() {
     let l; try { l = await navigator.clipboard.read(); } catch { return toast('Il browser non mi lascia leggere gli appunti: scegli il file.'); }
     const out = []; for (const i of l) { const t = i.types.find(x => x.startsWith('image/')); if (t) out.push(await i.getType(t)); }
-    if (out[0] && G.print && samePic(G.print, await imgPrint(out[0]))) return toast('Negli appunti c\'è ancora la foto di riferimento: copia prima l\'immagine creata da ChatGPT.');
+    if (out[0] && G.print && samePic(G.print, await imgPrint(out[0]), G.src ? .4 : 2)) return toast('Negli appunti c\'è ancora la foto di riferimento: copia prima l\'immagine creata da ChatGPT.');
     await importImages(out);
   },
   async proposals() {
@@ -779,16 +795,40 @@ const A = {
     go({ character: '#personaggi', item: '#merce', content: '#crea', scene: '#studio' }[kind]);
   },
   addPhoto(k) { slotNow = k || null; const f = $('#file'); f.multiple = !k; f.click(); },
-  photo(p) {
-    const c = D('item', cur.id), k = c.tags?.[p] || '';
-    open(`<img src="${esc(S.urls[p])}" alt=""><label for="pslot">Cosa mostra</label><select id="pslot" data-photo="${esc(p)}">${opt([['', 'Da assegnare'], ...slotsOf(c).map(x => [x[0], x[1]])], k)}</select><div class="row" style="margin-top:14px"><button class="alt" data-act="close">Chiudi</button>${k ? `<button class="alt" data-act="swapPhoto" data-arg="${k}">Sostituisci</button>` : ''}<button class="text danger" data-act="delPhoto" data-arg="${esc(p)}">Togli</button></div>`);
+  photo(p) { A.compare(p); },
+  compare(p, show) {
+    const id = cur.id, c = D('item', id), k = c.tags?.[p] || '', all = optsOf(id, p).flatMap(j => j.results), o = show || c.opt?.[p] || all[0], bad = !o && optsOf(id, p)[0]?.status === 'failed' && optsOf(id, p)[0].error, name = slotsOf(c).find(x => x[0] === k)?.[1] || 'Foto', next = optWait(id).find(x => x !== p);
+    open(`<h2>${name}</h2>${o ? `<div class="ba"><figure><img src="${esc(S.urls[p])}" alt=""><figcaption>Originale</figcaption></figure><figure><img src="${esc(S.urls[o])}" alt=""><figcaption>Ottimizzata</figcaption></figure></div><p class="small">Controlla che sia lo stesso prodotto: colore, forma, bottoni, cuciture, scritte e logo.</p>
+      <div class="row">${c.opt?.[p] === o ? `<button class="alt" data-act="useOrig" data-arg="${esc(p)}">Usa l'originale</button>` : `<button class="go" data-act="useOpt" data-arg="${esc(p)}|${esc(o)}">Usa la ottimizzata</button>`}<button class="text danger" data-act="delOpt" data-arg="${esc(p)}|${esc(o)}">Elimina la ottimizzata</button></div>
+      ${all.length > 1 ? `<div class="film">${all.map(x => shot('showOpt', p + '|' + x, media(x), '', x === o ? 'In vista' : '', c.opt?.[p] === x)).join('')}</div>` : ''}` : `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">${bad ? `<p class="err">${esc(bad)}</p>` : ''}`}
+      <label for="fix">${o ? 'Rifalla: cosa correggere (facoltativo)' : 'Ottimizzala: indicazioni (facoltativo)'}</label><textarea id="fix" style="min-height:60px" placeholder="Il colore vero è più scuro, il logo deve restare a sinistra"></textarea>
+      <div class="row" style="margin-top:10px"><button class="alt" data-act="optOne" data-arg="${esc(p)}">${o ? 'Rifai' : 'Ottimizza'} con Higgsfield</button><button class="alt" data-act="gpt" data-arg="${optSlot(p)}">${o ? 'Rifai' : 'Ottimizza'} con ChatGPT</button></div>
+      <label for="pslot">Cosa mostra</label><select id="pslot" data-photo="${esc(p)}">${opt([['', 'Da assegnare'], ...slotsOf(c).map(x => [x[0], x[1]])], k)}</select>
+      <div class="row" style="margin-top:14px">${next ? `<button class="alt" data-act="compare" data-arg="${esc(next)}">Prossima da confrontare</button>` : ''}<button class="alt" data-act="close">Chiudi</button>${k ? `<button class="alt" data-act="swapPhoto" data-arg="${k}">Sostituisci l'originale</button>` : ''}<button class="text danger" data-act="delPhoto" data-arg="${esc(p)}">Elimina la foto</button></div>`);
   },
+  showOpt(a) { const [p, o] = a.split('|'); A.compare(p, o); },
+  useOpt(a) { const [p, o] = a.split('|'), c = D('item', cur.id); (c.opt ||= {})[p] = o; save('item', cur.id); route(); const n = optWait(cur.id)[0]; if (n) { A.compare(n); return toast('Scelta. Ecco la prossima.'); } close(); toast(optTodo(cur.id).length ? 'Scelta.' : 'Le foto del prodotto sono pronte.'); },
+  useOrig(p) { const c = D('item', cur.id); delete c.opt[p]; save('item', cur.id); close(); route(); },
+  async delOpt(a) {
+    const [p, o] = a.split('|'), id = cur.id, c = D('item', id), j = Object.values(S.jobs).find(x => x.results?.includes(o)); close();
+    if (!await ask('Eliminare la versione ottimizzata?', 'L\'originale resta.', 'Elimina')) return;
+    if (j) { await api('remove_result', { id: j.id }); j.slot = 'eliminato'; j.results = []; }
+    if (c.opt?.[p] === o) delete c.opt[p]; save('item', id); route();
+  },
+  optimize() {
+    const l = optTodo(cur.id), n = l.length, m = S.models.find(x => x.id === engine('image')), one = (set().engines || []).find(e => e.id === engine('image'))?.usd;
+    open(`<h2>${n === 1 ? 'Ottimizza la foto' : `Ottimizza ${n} foto`}</h2><p style="margin-top:8px">Il prodotto deve restare identico: alla fine confronti ogni foto con l'originale e scegli.</p><div class="list">
+      <div class="note"><b>Con Higgsfield</b><p class="small" style="margin:4px 0 12px">${n === 1 ? 'Parte subito' : 'Tutte insieme, in circa un minuto'}${one ? `. Circa ${usd(one * n)}` : ''}${m ? `, con ${esc(m.name)}` : ''}.</p><button class="go" data-act="optAll" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>Ottimizza con Higgsfield</button></div>
+      <div class="note"><b>Con ChatGPT</b><p class="small" style="margin:4px 0 12px">${n === 1 ? 'Compresa' : 'Una alla volta, comprese'} nel tuo abbonamento.</p><button class="alt" data-act="gpt" data-arg="${optSlot(l[0])}">${n === 1 ? 'Apri con ChatGPT' : 'Comincia dalla prima'}</button></div></div><button class="alt" data-act="close">Annulla</button>`);
+  },
+  async optAll() { const id = cur.id, c = D('item', id), l = await Promise.all(optTodo(id).map(async p => ({ slot: optSlot(p), job: await optJob(c, p) }))); return launch(l, 'item', id, l.length === 1 ? 'Ottimizza la foto' : `Ottimizza ${l.length} foto`); },
+  async optOne(p) { const id = cur.id, t = $('#fix').value.trim(); return launch([{ slot: optSlot(p), job: await optJob(D('item', id), p, t) }], 'item', id, 'Ottimizza la foto'); },
   swapPhoto(k) { close(); A.addPhoto(k); },
-  delPhoto(p) { const c = D('item', cur.id); c.photos = c.photos.filter(x => x !== p); if (c.tags) delete c.tags[p]; save('item', cur.id); close(); route(); },
+  async delPhoto(p) { const id = cur.id, c = D('item', id); close(); if (!await ask('Eliminare questa foto?', 'Viene tolta dal prodotto' + (c.opt?.[p] || optNew(id, p) ? ' insieme alla versione ottimizzata' : '') + '.', 'Elimina')) return; c.photos = c.photos.filter(x => x !== p); if (c.tags) delete c.tags[p]; if (c.opt) delete c.opt[p]; save('item', id); route(); },
   pickChar(id) { const c = D('content', cur.id); if (c.character !== id) { c.character = id; delete c.audio; delete c.refs; } save('content', cur.id); route(); },
   pickRef(k) { const c = D('content', cur.id), l = refKeys(c, D('character', c.character)), n = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; if (!n.length) return toast('Serve almeno un\'immagine del personaggio.'); c.refs = VIEWS.map(v => v[0]).filter(x => n.includes(x)); save('content', cur.id); route(); },
   autoRefs() { const c = D('content', cur.id); delete c.refs; save('content', cur.id); route(); },
-  pickItem(id) { const c = D('content', cur.id), i = (c.items ||= []).indexOf(id); if (i < 0 && c.items.length >= 5) return toast('Massimo 5 articoli per contenuto.'); i < 0 ? c.items.push(id) : c.items.splice(i, 1); save('content', cur.id); route(); },
+  pickItem(id) { const c = D('content', cur.id), i = (c.items ||= []).indexOf(id); if (i < 0 && c.items.length >= 5) return toast('Massimo 5 prodotti per contenuto.'); i < 0 ? c.items.push(id) : c.items.splice(i, 1); save('content', cur.id); route(); },
   async tts() { const id = cur.id, c = D('content', id), v = D('character', c.character).voice; if (!c.speech?.trim()) return toast('Scrivi cosa deve dire.'); if (c.audio && c.audioText === c.speech) c.take = (c.take || 0) + 1; else c.take = 0; const r = await api('tts', { kind: 'content', id, voice: v.id, model: vmodel(v), settings: vset(v), seed: (v.seed ?? 7) + (c.take || 0), text: c.speech }); await loadUrls([r.path]); c.audio = r.path; c.audioText = c.speech; c.audioSec = r.seconds; const need = Math.ceil(r.seconds + 1); if ((c.duration || 5) < need) { c.duration = [4, 5, 6, 8, 10, 12, 15, 20, 30].find(n => n >= need) || 30; toast(`Ho portato il video a ${c.duration} secondi per farci stare la voce.`); } save('content', id); route(); },
   noAudio() { const c = D('content', cur.id); delete c.audio; delete c.audioSec; save('content', cur.id); route(); },
   async review() {
@@ -839,7 +879,7 @@ async function addPhotos(files, slot) {
     try {
       toast(files.length > 1 ? `Allego la foto ${n + 1} di ${files.length}…` : 'Allego la foto…'); const blob = await shrink(f), u = await api('upload', { kind: 'item', id, ext: 'jpg' });
       const r = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); if (!r.ok) throw new Error('Caricamento non riuscito: riprova.');
-      const old = slot && c.photos.find(p => c.tags?.[p] === slot); if (old) { c.photos = c.photos.filter(p => p !== old); delete c.tags[old]; }
+      const old = slot && c.photos.find(p => c.tags?.[p] === slot); if (old) { c.photos = c.photos.filter(p => p !== old); delete c.tags[old]; if (c.opt) delete c.opt[old]; }
       c.photos.push(u.path); if (slot) tagPhoto(c, u.path, slot); n++; save('item', id, true); await loadUrls([u.path]); if (cur.id === id) route();
     } catch (err) { toast(err.message); }
   }
