@@ -356,16 +356,19 @@ async function shrink(file) {
 }
 
 /* ---------- scrivere il prompt con Claude ---------- */
+let about = 'prompt'; // di cosa si sta parlando con Claude: descrizione o voce
+const hk = () => about === 'voce' ? ['helpVoice', 'helpVoiceDraft'] : ['help', 'helpDraft'];
 function helpSheet(wait) {
-  const c = D(cur.kind, cur.id), h = c.help || [], last = h[h.length - 1], r = last?.reply;
+  const c = D(cur.kind, cur.id), [hist, draft] = hk(), voce = about === 'voce', h = c[hist] || [], last = h[h.length - 1], r = last?.reply;
   open(`<h2>Scriviamolo insieme</h2>${r ? `<p class="small soft" style="margin-top:10px">Hai chiesto: ${esc(last.me)}</p><p>${esc(r.messaggio)}</p>
     <div class="list">${r.proposte.map((p, i) => `<div class="note"><b>${esc(p.nome)}</b><p style="margin:6px 0 12px">${esc(p.prompt)}</p>${p.battuta && c.type === 'video' ? `<p class="small soft">Battuta: ${esc(p.battuta)}</p>` : ''}<button class="alt" data-act="useHelp" data-arg="${i}">Usa questo</button></div>`).join('')}</div>
     ${r.domande.map((q, i) => `<label>${esc(q.domanda)}</label><div class="chips">${q.opzioni.map((o, k) => `<button class="alt" data-act="helpPick" data-arg="${i}|${k}">${esc(o)}</button>`).join('')}</div>`).join('')}`
-    : `<p style="margin-top:8px">${cur.kind === 'character' ? 'Racconta chi hai in mente, anche in due parole: Claude scrive la descrizione completa.' : 'Racconta la scena che vuoi, anche in due parole: Claude guarda personaggio e merce e scrive la descrizione completa.'}</p>`}
-    <label for="idea">${r ? 'Rispondi o chiedi una modifica' : 'La tua idea'}</label><textarea id="idea" data-f="helpDraft" style="min-height:80px" placeholder="${r ? 'La prima, ma con capelli più corti' : cur.kind === 'character' ? 'Ragazza mediterranea, aria sicura, adatta a capi eleganti' : 'Mattina a Napoli, si infila la giacca prima di uscire'}">${esc(c.helpDraft)}</textarea>
+    : `<p style="margin-top:8px">${voce ? 'Racconta che voce immagini, anche in due parole: Claude la descrive per ElevenLabs, tenendo conto del personaggio.' : cur.kind === 'character' ? 'Racconta chi hai in mente, anche in due parole: Claude scrive la descrizione completa.' : 'Racconta la scena che vuoi, anche in due parole: Claude guarda personaggio e merce e scrive la descrizione completa.'}</p>`}
+    <label for="idea">${r ? 'Rispondi o chiedi una modifica' : 'La tua idea'}</label><textarea id="idea" data-f="${draft}" style="min-height:80px" placeholder="${r ? voce ? 'La prima, ma più lenta e profonda' : 'La prima, ma con capelli più corti' : voce ? 'Calda e naturale, come un\'amica che dà un consiglio' : cur.kind === 'character' ? 'Ragazza mediterranea, aria sicura, adatta a capi eleganti' : 'Mattina a Napoli, si infila la giacca prima di uscire'}">${esc(c[draft])}</textarea>
     <div class="row" style="margin-top:12px"><button class="go" data-act="askClaude" ${wait ? 'disabled' : ''}>${wait ? 'Claude sta scrivendo…' : 'Chiedi a Claude'}</button><button class="alt" data-act="close">Chiudi</button>${r ? '<button class="text" data-act="helpReset">Ricomincia da capo</button>' : ''}</div>`);
 }
 function helpContext(kind, c) {
+  if (about === 'voce') return { refs: [], text: `Personaggio "${c.name || 'senza nome'}": ${c.mode === 'libero' ? c.prompt || '' : guided(c.answers)}\nDescrizione attuale della voce: ${c.voiceDesc || 'ancora vuota'}` };
   if (kind === 'character') return { refs: [], text: `Personaggio "${c.name || 'senza nome'}". Descrizione attuale: ${(c.mode === 'libero' ? c.prompt : Object.values(c.answers || {}).some(Boolean) ? guided(c.answers) : '') || 'ancora vuota'}` };
   const ch = D('character', c.character), its = (c.items || []).map(i => D('item', i)).filter(Boolean);
   return {
@@ -418,18 +421,20 @@ const A = {
   useItem: () => { const it = D('item', cur.id), c = it.from && D('content', it.from); if (c) { if (!c.items.includes(cur.id)) c.items.push(cur.id); save('content', it.from); return go('#contenuto-' + it.from); } go('#contenuto-' + create('content', { type: 'image', aspect: '9:16', items: [cur.id], duration: 5, tier: 'bozza' })); },
   seg(arg) { const [f, v] = arg.split('|'); D(cur.kind, cur.id)[f] = v; save(cur.kind, cur.id); route(); },
   toFree() { const c = D('character', cur.id); c.prompt = guided(c.answers); c.mode = 'libero'; save('character', cur.id); route(); },
-  help: () => helpSheet(),
-  helpReset() { const c = D(cur.kind, cur.id); c.help = []; save(cur.kind, cur.id); helpSheet(); },
-  helpPick(arg) { const [i, k] = arg.split('|'), c = D(cur.kind, cur.id), q = c.help[c.help.length - 1].reply.domande[i], t = $('#idea'); t.value = (t.value.trim() ? t.value.trim() + '\n' : '') + q.domanda + ' ' + q.opzioni[k]; c.helpDraft = t.value; save(cur.kind, cur.id); },
+  help: () => { about = 'prompt'; helpSheet(); },
+  helpVoice: () => { about = 'voce'; helpSheet(); },
+  helpReset() { const c = D(cur.kind, cur.id); c[hk()[0]] = []; save(cur.kind, cur.id); helpSheet(); },
+  helpPick(arg) { const [i, k] = arg.split('|'), c = D(cur.kind, cur.id), q = c[hk()[0]].at(-1).reply.domande[i], t = $('#idea'); t.value = (t.value.trim() ? t.value.trim() + '\n' : '') + q.domanda + ' ' + q.opzioni[k]; c[hk()[1]] = t.value; save(cur.kind, cur.id); },
   async askClaude() {
-    const { kind, id } = cur, c = D(kind, id), idea = $('#idea').value.trim(); if (!idea) return toast('Scrivi prima la tua idea.');
+    const { kind, id } = cur, c = D(kind, id), topic = about, [hist, draft] = hk(), idea = $('#idea').value.trim(); if (!idea) return toast('Scrivi prima la tua idea.');
     helpSheet(true); const x = helpContext(kind, c);
-    const r = await api('help', { id: uid(), kind, target_id: id, idea, context: x.text, refs: x.refs, history: c.help || [] });
-    S.spent += r.usd; c.help = [...(c.help || []), { me: idea, reply: r.reply }].slice(-6); if ((c.helpDraft || '').trim() === idea) c.helpDraft = ''; save(kind, id);
-    if (cur.id === id && (!sheet.open || $('#idea'))) helpSheet(); else toast('Claude ha risposto.');
+    const r = await api('help', { id: uid(), kind, topic, target_id: id, idea, context: x.text, refs: x.refs, history: c[hist] || [] });
+    S.spent += r.usd; c[hist] = [...(c[hist] || []), { me: idea, reply: r.reply }].slice(-6); if ((c[draft] || '').trim() === idea) c[draft] = ''; save(kind, id);
+    if (cur.id === id && about === topic && (!sheet.open || $('#idea'))) helpSheet(); else toast('Claude ha risposto.');
   },
   useHelp(i) {
-    const c = D(cur.kind, cur.id), p = c.help[c.help.length - 1].reply.proposte[i];
+    const c = D(cur.kind, cur.id), p = c[hk()[0]].at(-1).reply.proposte[i];
+    if (about === 'voce') { c.voiceBefore = c.voiceDesc || ''; c.voiceDesc = p.prompt.slice(0, 1000); save('character', cur.id); return A.designVoice(); }
     if (cur.kind === 'character') { c.before = { mode: c.mode || 'guidato', prompt: c.prompt || '' }; c.mode = 'libero'; c.prompt = p.prompt; }
     else { c.before = { desc: c.desc || '', speech: c.speech || '', audio: c.audio || null, audioSec: c.audioSec || null }; c.desc = p.prompt; if (c.type === 'video' && p.battuta && p.battuta !== c.speech) { c.speech = p.battuta; delete c.audio; delete c.audioSec; } }
     save(cur.kind, cur.id); close(); route(); toast('Testo inserito: puoi ancora modificarlo.');
@@ -535,7 +540,8 @@ const A = {
     open(`<h2>Le tue voci</h2><p class="small soft" style="margin-top:6px">Per averne altre, aggiungile alle tue voci su ElevenLabs.</p><div class="list">${S.voices.map((v, i) => `<div class="note"><b>${esc(v.name)}</b> <span class="small soft">${esc(v.labels.join(', '))}</span>${/^https:\/\//.test(v.preview || '') ? `<audio controls preload="none" src="${esc(v.preview)}"></audio>` : ''}<button class="alt" data-act="useVoice" data-arg="${i}">Usa questa</button></div>`).join('') || '<p>Non ci sono voci nel tuo account.</p>'}</div>`);
   },
   useVoice(i) { const v = S.voices[i], c = D('character', cur.id); c.voice = { id: v.id, name: v.name }; delete c.tryAudio; save('character', cur.id); close(); route(); },
-  designVoice() { const c = D('character', cur.id); open(`<h2>Crea una voce</h2><label for="vd">Come deve essere</label><textarea id="vd" placeholder="Donna italiana di circa 30 anni, voce calda e naturale, ritmo tranquillo, tono da amica">${esc(c.voiceDesc)}</textarea><p class="small soft" style="margin-top:8px">Usa i crediti del tuo piano ElevenLabs.</p><button data-act="makeVoice">Crea le proposte</button><div id="vprev"></div>`); },
+  designVoice() { const c = D('character', cur.id); open(`<h2>Crea una voce</h2><label for="vd">Come deve essere</label><textarea id="vd" data-f="voiceDesc" maxlength="1000" placeholder="Donna italiana di circa 30 anni, voce calda e naturale, ritmo tranquillo, tono da amica">${esc(c.voiceDesc)}</textarea><div class="row" style="margin:12px 0"><button class="alt" data-act="helpVoice" ${S.keys.claude ? '' : 'disabled'}>Scrivilo con Claude</button>${c.voiceBefore ? '<button class="text" data-act="undoVoice">Rimetti il testo di prima</button>' : ''}</div><p class="small soft">Creare le proposte usa i crediti del tuo piano ElevenLabs.</p><button class="go" data-act="makeVoice">Crea le proposte</button><div id="vprev"></div>`); },
+  undoVoice() { const c = D('character', cur.id); c.voiceDesc = c.voiceBefore; delete c.voiceBefore; save('character', cur.id); A.designVoice(); },
   async makeVoice() { const d = $('#vd').value.trim(), c = D('character', cur.id); c.voiceDesc = d; save('character', cur.id); $('#vprev').textContent = 'Creo le voci…'; const r = await api('voice_design', { description: d }); S.previews = r.previews; $('#vprev').innerHTML = r.previews.map((p, i) => `<div class="note"><audio controls src="data:${esc(p.type || 'audio/mpeg')};base64,${esc(p.audio)}"></audio><button class="alt" data-act="keepVoice" data-arg="${i}">Salva questa</button></div>`).join(''); },
   async keepVoice(i) { const c = D('character', cur.id), r = await api('voice_save', { generated_id: S.previews[i].id, description: c.voiceDesc, name: 'Voce di ' + (c.name || 'personaggio') }); c.voice = { id: r.id, name: r.name || 'Voce di ' + (c.name || 'personaggio') }; S.voices = null; save('character', cur.id); close(); route(); toast('Voce salvata.'); },
   async tryVoice() { const id = cur.id, c = D('character', id), r = await api('tts', { kind: 'character', id, voice: c.voice.id, text: $('#try').value }); await loadUrls([r.path]); c.tryAudio = r.path; save('character', id); route(); },
