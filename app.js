@@ -102,7 +102,7 @@ const media = p => !S.urls[p] ? '<span class="fill">Carico…</span>' : /mp4$/.t
 const shot = (act, arg, inner, cap = '', sub = '', marked, cls = '') => `<button class="shot ${cls}" data-act="${act}" data-arg="${esc(arg)}"><span class="ph">${inner}${marked ? MARK : ''}</span>${cap ? `<b>${esc(cap)}</b>` : ''}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
 const jobShot = (j, marked, act = 'open') => running(j) ? `<div class="shot"><span class="ph dev"><span class="fill">Sviluppo in corso</span></span><small>${j.type === 'video' ? 'Può volerci qualche minuto' : 'Di solito meno di un minuto'}</small></div>`
   : j.status === 'failed' ? shot('failed', j.id, `<span class="fill">Non riuscita. Tocca per sapere perché</span>`)
-    : j.results.map(p => shot(act, j.id + '|' + p, media(p), '', '', marked === p)).join('');
+    : j.results.map(p => shot(act, j.id + '|' + p, media(p), '', stdName(j.slot) || '', marked === p)).join('');
 const seg = (field, opts, val) => `<div class="seg">${opts.map(([v, t]) => `<button type="button" data-act="seg" data-arg="${field}|${v}" aria-pressed="${v === val}">${t}</button>`).join('')}</div>`;
 const opt = (list, val) => list.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}"${v === (val ?? '') ? ' selected' : ''}>${esc(t)}</option>`; }).join('');
 
@@ -317,7 +317,7 @@ function vCreateList() {
 }
 function vContent(id) {
   const c = D('content', id); if (!c) return go('#crea');
-  const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), sc = c.scene && D('scene', c.scene)?.image, used = ch ? refKeys(c, ch) : [], jobs = jobsOf('content', id), ready = c.character && c.items?.length && (c.desc || '').trim();
+  const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), sc = c.scene && D('scene', c.scene)?.image, used = ch ? refKeys(c, ch) : [], jobs = jobsOf('content', id), std = stdOf(c), ready = c.character && c.items?.length && (std.length || (c.desc || '').trim());
   view.innerHTML = `<a href="#crea" class="back">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
   <section><header><h2>Chi</h2></header><div class="list">${chars.map(d => `<button class="pick" data-act="pickChar" data-arg="${d.id}" aria-pressed="${c.character === d.id}"><img src="${esc(S.urls[d.data.face])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}${d.data.voice ? ', con voce' : ''}</span></button>`).join('') || '<p>Serve prima un personaggio con un volto scelto.</p><a class="button alt" href="#personaggi">Vai ai personaggi</a>'}</div></section>
   <section><header><h2>Dove</h2></header><div class="list"><button class="pick" data-act="pickScene" data-arg="" aria-pressed="${!sc}"><span><b>Sfondo creato dall'AI</b>Ogni volta diverso, segue la tua descrizione della scena</span></button>${Object.values(S.docs.scene).filter(d => d.data.image).map(d => `<button class="pick" data-act="pickScene" data-arg="${d.id}" aria-pressed="${c.scene === d.id}"><img src="${esc(S.urls[d.data.image])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}, sempre lo stesso sfondo</span></button>`).join('')}</div>${sc && picsOf(D('scene', c.scene)).length > 1 ? `<p class="soft small" style="margin-top:14px">Foto dello scenario che verranno inviate, al massimo ${placeMax(c)}. Tocca per cambiarle.</p><div class="film thumbs">${picsOf(D('scene', c.scene)).map(p => shot('pickPlace', p, media(p), '', '', placeRefs(D('scene', c.scene), c, placeMax(c)).includes(p))).join('')}</div>` : ''}<button class="alt" data-act="newScene">Crea uno scenario</button></section>
@@ -329,20 +329,21 @@ function vContent(id) {
     ${video ? `<label>Qualità</label>${seg('tier', [['bozza', 'Bozza'], ['finale', '720p'], ['full', '1080p']], c.tier || 'bozza')}` : ''}
     <label for="desc">Descrivi la scena</label><textarea id="desc" data-f="desc" placeholder="${video ? 'Prende la giacca dalla sedia, la porta sulle spalle e si gira verso lo specchio' : 'In piedi vicino alla finestra, luce del mattino, mano in tasca'}">${esc(c.desc)}</textarea>
     ${helpRow(c)}
+    ${video ? '' : `<label>Foto standard dell'indossato</label><p class="soft small">Per ecommerce e social: scegline una o più, ognuna diventa una foto.${std.length ? ' La descrizione qui sopra ora è facoltativa e vale per tutte: per esempio, con cosa abbinare il prodotto.' : ''}</p><div class="list">${STD.map(([k, t, how]) => `<button class="pick" data-act="pickStd" data-arg="${k}" aria-pressed="${std.some(x => x[0] === k)}"><span><b>${t}</b>${how}</span></button>`).join('')}</div>`}
     ${video ? `<label for="speech">Cosa dice (facoltativo)</label><textarea id="speech" data-f="speech" maxlength="600" style="min-height:70px" placeholder="Guarda come cade bene questa giacca.">${esc(c.speech)}</textarea>
       ${ch && !ch.voice ? '<p class="small soft">Questo personaggio non ha ancora una voce.</p>' : ''}<button class="alt" data-act="tts" ${ch?.voice && S.keys.elevenlabs ? '' : 'disabled'}>${c.audio ? 'Altra interpretazione' : 'Crea la voce'}</button>${c.audio ? `<label>La voce che entra nel video</label><audio controls src="${esc(S.urls[c.audio])}"></audio><p class="small soft">Dura ${String((+c.audioSec).toFixed(1)).replace('.', ',')} secondi. <button class="text" data-act="noAudio">Togli la voce</button></p>` : ''}` : ''}
   </section>
-  <section class="${ready ? '' : 'off'}"><header><h2>Revisione</h2></header>${keyNote('claude')}
+  ${std.length ? '' : `<section class="${ready ? '' : 'off'}"><header><h2>Revisione</h2></header>${keyNote('claude')}
     <p class="soft small">Prima di spendere, controlliamo il prompt e scegli tra tre varianti.</p>
     <button data-act="review" ${ready && S.keys.claude ? '' : 'disabled'}>${c.review ? 'Rifai la revisione' : 'Rivedi il prompt'}</button>
     ${c.review ? `<div class="note"><b>${esc(c.review.sintesi)}</b>${c.review.problemi?.length ? `<ul>${c.review.problemi.map(p => `<li>${esc(p.testo)} <span class="soft">${esc(p.rimedio)}</span></li>`).join('')}</ul>` : ''}</div>
       <div class="list">${c.review.varianti.map((v, i) => `<button class="pick" data-act="variant" data-arg="${i}" aria-pressed="${c.variant === i}"><span><b>${esc(v.nome)}</b>${esc(v.differenza)}</span></button>`).join('')}</div>` : ''}
     <label for="final">Prompt che verrà usato</label><textarea id="final" data-f="final" placeholder="Scegli una variante, oppure scrivi qui">${esc(c.final)}</textarea>
     <button class="text" data-act="useMine">Usa la mia descrizione così com'è</button>
-  </section>
-  <section class="${ready ? '' : 'off'}"><header><h2>Genera</h2></header>${ch ? `<p class="soft small">Immagini del personaggio che verranno inviate${c.refs ? ', scelte da te' : ', scelte in base alla scena'}. Tocca per cambiarle: di solito ne bastano 3 o 4.</p>
-    <div class="chips">${VIEWS.filter(([k]) => ch.views?.[k] || k === 'primo_piano').map(([k, t]) => `<button class="alt" data-act="pickRef" data-arg="${k}" aria-pressed="${used.includes(k)}">${t}</button>`).join('')}</div><div class="row" style="margin-bottom:14px">${c.refs ? '<button class="text" data-act="autoRefs">Torna alla scelta automatica</button>' : ''}</div>` : ''}<button class="wide go" data-act="launch" ${ready && (S.keys.higgsfield || (S.keys.openai && !video)) ? '' : 'disabled'}>Vedi il costo e genera</button>
-    ${video ? '' : `<button class="alt wide" style="margin-top:10px" data-act="gpt" data-arg="risultato" ${ready ? '' : 'disabled'}>Crea con ChatGPT</button>`}
+  </section>`}
+  <section class="${ready ? '' : 'off'}"><header><h2>Genera</h2></header>${std.length ? `<p class="soft small">${std.length === 1 ? 'Una foto' : std.length + ' foto'}: ${std.map(x => x[1].toLowerCase()).join(', ')}. Per ognuna invio le immagini adatte di personaggio e prodotti.</p>` : ch ? `<p class="soft small">Immagini del personaggio che verranno inviate${c.refs ? ', scelte da te' : ', scelte in base alla scena'}. Tocca per cambiarle: di solito ne bastano 3 o 4.</p>
+    <div class="chips">${VIEWS.filter(([k]) => ch.views?.[k] || k === 'primo_piano').map(([k, t]) => `<button class="alt" data-act="pickRef" data-arg="${k}" aria-pressed="${used.includes(k)}">${t}</button>`).join('')}</div><div class="row" style="margin-bottom:14px">${c.refs ? '<button class="text" data-act="autoRefs">Torna alla scelta automatica</button>' : ''}</div>` : ''}<button class="wide go" data-act="launch" ${ready && (S.keys.higgsfield || (S.keys.openai && !video)) ? '' : 'disabled'}>Crea con Higgsfield</button>
+    ${video ? '' : `<button class="alt wide" style="margin-top:10px" data-act="gpt" data-arg="${std.length ? 'std-' + std[0][0] : 'risultato'}" ${ready ? '' : 'disabled'}>Crea con ChatGPT</button>`}
     ${jobs.length ? `<div class="film">${jobs.map(j => jobShot(j)).join('')}</div>` : ''}
     <div class="row" style="margin-top:12px"><button class="alt" data-act="dupContent">Duplica per cambiare qualcosa</button><button class="text danger" data-act="delete" data-arg="content">Elimina</button></div></section>`;
 }
@@ -467,6 +468,20 @@ function viewJob(c, k, extra) {
   return { slot: k, job: { ...jobBase('image'), refs: [...new Set(refs.filter(Boolean))], aspect: k === 'fronte' || k === 'retro' ? '9:16' : '3:4', prompt: `La stessa identica persona delle immagini di riferimento: stessi tratti del viso, stessi nei, stessi capelli, stessa corporatura, stessa carnagione. Cambiano solo inquadratura ed espressione: ${VIEWS.find(x => x[0] === k)[2]}. ${LOOK}${extra ? ' ' + extra : ''}` } };
 }
 
+/* Le quattro foto standard dell'indossato: nome, spiegazione, scena, sfondo se non c'è uno scenario */
+const STUDIO_BG = 'Sfondo da studio continuo e uniforme, grigio chiarissimo, senza oggetti; luce morbida e uniforme, ombra leggera a terra.';
+const STD = [
+  ['fronte', 'Figura intera davanti', 'Ecommerce: in piedi, posa naturale, prodotto tutto visibile', 'Foto da catalogo ecommerce. Figura intera dalla testa alle scarpe, frontale, in piedi, peso su una gamba, braccia rilassate che non coprono il prodotto, sguardo in camera, espressione neutra e sicura. Persona centrata, con poco margine sopra la testa e sotto le scarpe. Camera ad altezza della vita, obiettivo 70mm, tutto a fuoco.', STUDIO_BG],
+  ['retro', 'Figura intera di spalle', 'Ecommerce: come cade dietro, taglio e lunghezza', 'Foto da catalogo ecommerce. Figura intera di spalle, dalla testa alle scarpe, in piedi, schiena dritta, braccia rilassate, capelli che non coprono il prodotto, viso non visibile. Si vedono bene linea, lunghezza e finiture sul retro del prodotto. Persona centrata, camera ad altezza della vita, obiettivo 70mm, tutto a fuoco.', STUDIO_BG],
+  ['dettaglio', 'Dettaglio da vicino', 'Ecommerce e social: tessuto, cuciture e finiture addosso', 'Foto di dettaglio. Inquadratura ravvicinata sul prodotto indossato, che riempie quasi tutta la foto; il viso può restare fuori o vedersi solo in parte. Leggero tre quarti, una mano sfiora il prodotto senza coprirlo. Trama del materiale, cuciture e chiusure nitide e vere, obiettivo 85mm, sfondo appena sfocato.', STUDIO_BG],
+  ['social', 'In movimento', 'Social: passo naturale, sguardo spontaneo, più atmosfera', 'Foto da social, spontanea e curata come uno scatto editoriale. La persona cammina verso la camera con un passo naturale, leggero tre quarti, sguardo appena fuori camera, accenno di sorriso. Figura quasi intera, prodotto ben visibile e a fuoco, tessuto e capelli con un movimento credibile. Obiettivo 50mm, profondità di campo ridotta.', 'Ambiente vero, semplice ed elegante, con luce naturale calda e sfondo leggermente sfocato.']];
+const stdOf = c => c.type === 'image' ? STD.filter(x => c.std?.includes(x[0])) : [];
+const stdName = slot => STD.find(x => 'std-' + x[0] === slot)?.[1];
+/* La descrizione scritta a mano vale come indicazione comune a tutte le foto standard scelte */
+function stdJob(c, slot, faces) {
+  const x = STD.find(v => 'std-' + v[0] === slot), sc = c.scene && D('scene', c.scene)?.image, t = (c.desc || '').trim();
+  return contentJob({ ...c, refs: null, final: '', desc: `${x[3]} ${sc ? 'La foto è scattata nel posto mostrato dalle immagini di riferimento.' : x[4]}${t ? ` Indicazioni dell'utente, da seguire senza cambiare inquadratura e posa: ${t}` : ''} Il resto dell'abbigliamento è semplice, in tinta unita e senza loghi, così l'attenzione resta sul prodotto. Una sola persona, una sola foto, nessun testo.` }, faces).job;
+}
 function contentJob(c, faces = 4) {
   const ch = D('character', c.character), keys = refKeys(c, ch, c.scene && c.type === 'video' && !c.refs ? Math.min(3, faces) : faces), who = keys.map(k => refPath(ch, k)), its = c.items.map(i => D('item', i)).filter(Boolean), video = c.type === 'video';
   const pl = c.scene && D('scene', c.scene), place = pl?.image ? placeRefs(pl, c, faces < 4 ? 1 : Math.min(placeMax(c), 6 - Math.min(3, who.length))) : [], max = 10 - place.length;
@@ -545,7 +560,10 @@ async function importImages(files) {
   if (g.src) { A.compare(g.src, last); return toast('Confrontala con l\'originale.'); }
   if (g.kind === 'scene') {
     setPics(g.id, [...picsOf(D('scene', g.id)), ...paths]); close(); route(); toast(paths.length === 1 ? 'Foto aggiunta allo scenario.' : paths.length + ' foto aggiunte allo scenario.');
-  } else if (g.slot === 'risultato') { close(); toast('Immagine salvata nel contenuto.'); }
+  } else if (g.kind === 'content') {
+    const l = stdOf(D('content', g.id)).map(x => 'std-' + x[0]), next = l[l.indexOf(g.slot) + 1]; close();
+    if (stdName(g.slot) && next) { A.gpt(next); return toast('Salvata. Ora: ' + stdName(next).toLowerCase() + '.'); }
+    toast('Immagine salvata nel contenuto.'); }
   else if (g.slot === 'proposta') { close(); toast('Immagine salvata: toccala per usarla come volto.'); }
   else A.view(g.slot, last);
 }
@@ -631,7 +649,7 @@ const A = {
     const { kind, id } = cur, c = D(kind, id), extra = $('#fix')?.value.trim();
     if (kind === 'character' && slot !== 'proposta' && !c.face) return toast('Scegli prima il volto.');
     const src = kind === 'item' && c.photos.find(p => optSlot(p) === slot);
-    const job = src ? await optJob(c, src, extra) : kind === 'content' ? contentJob(c, 3).job : kind === 'scene' ? sceneJob(c) : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
+    const job = src ? await optJob(c, src, extra) : kind === 'content' ? (stdName(slot) ? stdJob(c, slot, 3) : contentJob(c, 3).job) : kind === 'scene' ? sceneJob(c) : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
     const refs = job.refs, n = refs.length, what = kind === 'character' && VIEWS.find(v => v[0] === slot), side = kind === 'scene' && n > 0;
     const prompt = !n ? `Crea un'immagine in formato ${job.aspect}.\n\n${job.prompt}` : [
       `Ti allego una foto${n > 1 ? ` con ${n} riquadri numerati` : ''}. Se in questo messaggio non vedi nessuna foto allegata, non creare niente e chiedimela.`,
@@ -640,7 +658,7 @@ const A = {
       what ? `Cambia solo inquadratura ed espressione: ${what[2]}. ${LOOK}${extra ? ' ' + extra : ''}` : (side || src ? `Crea un'immagine in formato ${job.aspect}. ` : '') + job.prompt].filter(Boolean).join('\n\n');
     const g = G = { slot, kind, id, prompt, refs, src, url: 'https://chatgpt.com/?' + (n ? '' : 'hints=picture_v2&') + 'q=' + encodeURIComponent(prompt) };
     const step = (k, t, b) => `<div class="note"><b>${k}. ${t}</b>${b}</div>`, row = b => `<div class="row" style="margin-top:10px">${b}</div>`, copy = '<button class="alt" data-act="gptCopy">Copia il prompt</button>';
-    open(`<h2>${src ? 'Ottimizza' : 'Crea'} con ChatGPT</h2>${what ? `<p style="margin-top:8px"><b>Immagine: ${what[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
+    open(`<h2>${src ? 'Ottimizza' : 'Crea'} con ChatGPT</h2>${what ? `<p style="margin-top:8px"><b>Immagine: ${what[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p>${kind === 'content' && stdOf(c).length > 1 ? `<p class="small soft">Una foto alla volta: riportata una, passo alla successiva.</p><div class="chips">${stdOf(c).map(x => `<button class="alt" data-act="gpt" data-arg="std-${x[0]}" aria-pressed="${slot === 'std-' + x[0]}">${x[1]}${jobsOf('content', id, 'std-' + x[0]).some(j => j.provider === 'chatgpt' && j.results.length) ? ' (fatta)' : ''}</button>`).join('')}</div>` : ''}<div class="list">
       ${!n ? step(1, 'Invia il prompt', row(`<button class="go" data-act="gptOpen">Apri ChatGPT</button>${copy}`))
         : step(1, 'Porta la foto in ChatGPT', `<div class="carry"><span id="gprev"></span><p>${phone ? 'Scegli ChatGPT dall\'elenco. Prima di inviare controlla che la foto ci sia; se manca il testo, incollalo: è già copiato.' : 'La foto viene copiata e il prompt è già scritto. In ChatGPT clicca nella casella, premi <b>Ctrl+V</b>, aspetta di vedere la foto e poi invia. Se il testo è partito da solo, ChatGPT ti chiede la foto: incollala nella risposta.'}</p></div><p class="small"><b>Senza la foto ChatGPT inventa ${src ? 'un altro prodotto' : side ? 'un altro posto' : 'un\'altra persona'}.</b></p>${row(`${phone ? '<button class="go" data-act="gptShare">Condividi con ChatGPT</button>' : '<button class="go" data-act="gptOpen">Copia la foto e apri ChatGPT</button>'}<button class="alt" data-act="gptSave">Scarica la foto</button>${copy}`)}`)}
       ${step(2, 'Riporta qui l\'immagine', row('<button data-act="gptPick">Scegli il file</button><button class="alt" data-act="gptPaste">Incolla</button>'))}</div>
@@ -812,7 +830,8 @@ const A = {
   },
   variant(i) { const c = D('content', cur.id); c.variant = +i; c.final = c.review.varianti[i].prompt; save('content', cur.id); route(); },
   useMine() { const c = D('content', cur.id); c.final = c.desc; c.variant = null; save('content', cur.id); route(); },
-  launch() { const c = D('content', cur.id); if (!(c.final || '').trim()) return toast('Scegli una variante, oppure usa la tua descrizione.'); if (c.type === 'video' && c.speech?.trim() && !c.audio) toast('Hai scritto una battuta ma non hai creato la voce: il video sarà muto.'); return launch([{ slot: 'risultato', job: contentJob(c).job }], 'content', cur.id, c.type === 'video' ? 'Genera il video' : 'Genera la foto'); },
+  pickStd(k) { const c = D('content', cur.id), l = c.std || []; c.std = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; save('content', cur.id); route(); },
+  launch() { const c = D('content', cur.id), std = stdOf(c); if (std.length) return launch(std.map(x => ({ slot: 'std-' + x[0], job: stdJob(c, 'std-' + x[0]) })), 'content', cur.id, std.length === 1 ? 'Genera la foto' : `Genera ${std.length} foto`); if (!(c.final || '').trim()) return toast('Scegli una variante, oppure usa la tua descrizione.'); if (c.type === 'video' && c.speech?.trim() && !c.audio) toast('Hai scritto una battuta ma non hai creato la voce: il video sarà muto.'); return launch([{ slot: 'risultato', job: contentJob(c).job }], 'content', cur.id, c.type === 'video' ? 'Genera il video' : 'Genera la foto'); },
   open(arg) { const [jid, p] = arg.split('|'), j = S.jobs[jid], u = S.urls[p]; open(`${/mp4$/.test(p) ? `<video src="${esc(u)}" controls autoplay playsinline loop></video>` : `<img src="${esc(u)}" alt="">`}<div class="row"><button data-act="download" data-arg="${esc(p)}">Scarica</button>${cur.kind === 'content' ? '' : `<button class="alt" data-act="toContent" data-arg="${j.target_id}">Apri il contenuto</button>`}<button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button></div><p class="small soft" style="margin-top:10px">${esc(nameOf(j.provider === 'openai' ? 'openai' : j.model))}, ${usd(j.cost_usd)}. Se lo pubblichi, segnala che è fatto con l'AI.</p><details><summary>Prompt usato</summary><p class="small" style="white-space:pre-wrap">${esc(j.params.prompt)}</p></details>`); },
   toContent(id) { close(); D('content', id) ? go('#contenuto-' + id) : toast('Il contenuto è stato eliminato.'); },
   async download(p) { const b = await (await fetch(S.urls[p])).blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'model-studio-' + p.split('/').pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
