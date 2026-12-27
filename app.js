@@ -277,7 +277,7 @@ async function launch(list, kind, id, title) {
   open(`<h2>${esc(title)}</h2><p style="margin-top:8px">Calcolo il costo…</p>`);
   const q = await api('quote', { job: list[0].job }), tot = q.usd * list.length, over = q.spent + tot > q.cap;
   const e = list[0].job;
-  const text = `${list.length > 1 ? list.length + ' immagini con ' : 'Motore: '}${nameOf(e.provider === 'openai' ? 'openai' : e.model)}. ${q.exact ? 'Costo' : 'Costo indicativo'}: ${usd(tot)}. Speso questo mese: ${usd(q.spent)} su ${usd(q.cap)}.${over ? ' Attenzione: superi il tetto mensile.' : ''}${q.error ? ' Il motore non ha confermato il prezzo: ' + q.error : ''}`;
+  const text = `${list.length > 1 ? list.length + ' immagini con ' : 'Motore: '}${nameOf(e.provider === 'openai' ? 'openai' : e.model)}. ${q.list ? 'Costo di listino, prima dello sconto' : q.exact ? 'Costo' : 'Costo indicativo'}: ${usd(tot)}. Speso questo mese: ${usd(q.spent)} su ${usd(q.cap)}.${over ? ' Attenzione: superi il tetto mensile.' : ''}${q.error ? ' Il motore non ha confermato il prezzo: ' + q.error : ''}`;
   if (!await ask(title, text, over ? 'Supera il tetto e genera' : 'Genera')) return;
   toast('Mando la richiesta…');
   let err;

@@ -94,7 +94,12 @@ function hfBody(j: Job, imgs: string[], audio?: string) {
   } else { b.resolution = j.model.includes("seedream") ? "1.5k" : "1k"; if (j.model.startsWith("xai/")) b.quality = "medium"; }
   return b;
 }
-async function price(j: Job): Promise<{ usd: number; exact: boolean; error?: string }> {
+export function perSecond(text: string, res: string) {
+  const m = text.match(new RegExp(res + "\\s*:?\\s*\\$\\s*(\\d+(?:\\.\\d+)?)", "i"));
+  const n = m ? parseFloat(m[1]) : 0;
+  return n > 0 && n < 20 ? n : 0;
+}
+async function price(j: Job): Promise<{ usd: number; exact: boolean; list?: boolean; error?: string }> {
   if (j.provider === "openai") return { usd: 0.065 + 0.008 * j.refs.length, exact: false };
   const m = MODELS.find((x) => x.id === j.model);
   const guess = (m?.fallback ?? (j.type === "video" ? 0.3 : 0.08)) * (j.type === "video" ? j.duration! * (j.resolution === "1080p" ? 2.5 : 1) : 1);
@@ -103,6 +108,9 @@ async function price(j: Job): Promise<{ usd: number; exact: boolean; error?: str
     const r = await hf("/estimate/" + pathOf(j), { method: "POST", body: JSON.stringify(body) });
     const usd = parseFloat(r.usd);
     if (isFinite(usd)) return { usd, exact: true };
+    // Per i video arriva un listino a parole: si usa la prima tariffa (senza video di riferimento), prima degli sconti
+    const rate = j.type === "video" ? perSecond(String(r.pricing_description || ""), j.resolution!) : 0;
+    if (rate) return { usd: rate * j.duration!, exact: true, list: true };
     return { usd: guess, exact: false, error: "prezzo non leggibile: " + JSON.stringify(r).slice(0, 400) };
   } catch (e) {
     if (e instanceof Fail && ["missing_key", "bad_key"].includes(e.code)) throw e;
