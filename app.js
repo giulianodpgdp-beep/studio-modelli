@@ -199,7 +199,7 @@ function vCharacter(id) {
     <p>${c.voice ? `Voce abbinata: <b>${esc(c.voice.name)}</b>` : 'Nessuna voce abbinata.'}</p>
     <div class="row"><button class="alt" data-act="voices" ${S.keys.elevenlabs ? '' : 'disabled'}>${c.voice ? 'Cambia voce' : 'Scegli una voce'}</button><button class="alt" data-act="designVoice" ${S.keys.elevenlabs ? '' : 'disabled'}>Creane una nuova</button></div>
     ${c.voice && S.keys.elevenlabs ? `<label for="vmod">Motore della voce</label><select id="vmod" data-f="voice.model">${opt(VMODELS, vmodel(c.voice))}</select>${c.voice.preview ? `<label>Voce originale</label><audio controls preload="none" src="${esc(c.voice.preview)}"></audio>` : ''}
-      <label for="try">Prova una frase</label><textarea id="try" data-f="tryText" style="min-height:70px">${esc(c.tryText || 'Ciao! Oggi ti faccio vedere un capo che mi piace davvero tanto.')}</textarea><button class="alt" data-act="tryVoice" style="margin-top:8px">Ascolta</button> <button class="alt" data-act="matchVoice" style="margin-top:8px">Avvicinala all'originale</button>${c.tryAudio ? `<audio controls src="${esc(S.urls[c.tryAudio])}"></audio>` : ''}` : ''}
+      <label for="try">Prova una frase</label><textarea id="try" data-f="tryText" style="min-height:70px">${esc(c.tryText || 'Ciao! Oggi ti faccio vedere un capo che mi piace davvero tanto.')}</textarea><button class="alt" data-act="tryVoice" style="margin-top:8px">Ascolta</button> ${c.tryAudio ? '<button class="alt" data-act="otherTake" style="margin-top:8px">Altra interpretazione</button> ' : ''}<button class="alt" data-act="matchVoice" style="margin-top:8px">Avvicinala all'originale</button>${c.tryAudio ? `<audio controls src="${esc(S.urls[c.tryAudio])}"></audio><p class="small soft">Questa interpretazione è fissata: la stessa frase suona sempre uguale, e i video usano queste impostazioni.</p>` : ''}` : ''}
   </section>
   <section id="s-nome"><header><h2>Salva con un nome</h2></header>
     <label for="name">Nome del personaggio</label><input id="name" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="Sofia">
@@ -209,20 +209,54 @@ function vCharacter(id) {
 
 /* ---------- merce ---------- */
 const CATS = ['Giacca o cappotto', 'Maglia o camicia', 'Abito', 'Pantaloni o gonna', 'Scarpe', 'Borsa', 'Accessorio', 'Altro'];
+/* Le foto da allegare per ogni categoria, in ordine di importanza: [chiave, nome, come scattarla, serve?, ruolo nel prompt] */
+const WORN = ['indossato', 'Indossato', 'Addosso a una persona o a un manichino, dal collo in giù e senza viso: mostra come cade e quanto è lungo.', 0, 'how it fits and drapes when worn: length, volume, proportions; ignore whoever is wearing it'];
+const FABRIC = ['tessuto', 'Tessuto da vicino', 'A circa 20 cm, a fuoco: si devono vedere trama e colore vero.', 0, 'close-up of the fabric: weave, texture and true color'];
+const DRESS = (front, detail) => [
+  ['fronte', 'Fronte intero', front, 1, 'full front view: shape, cut and proportions'],
+  ['retro', 'Retro intero', 'Stessa posizione e stessa luce del fronte, girato di spalle.', 1, 'full back view'],
+  ['dettaglio', 'Dettaglio che lo distingue', detail, 1, 'the distinctive detail: closure, logo, seams, trims'],
+  FABRIC, WORN, ['lato', 'Di lato', 'Fianco intero: manica, spacco o taglio laterale.', 0, 'side view']];
+const PHOTOS = {
+  'Giacca o cappotto': [...DRESS('Chiusa, su gruccia o manichino, tutta dentro la foto, maniche distese.', 'Collo, bottoni, zip, tasche o logo, da vicino.'), ['aperto', 'Aperta', 'Aperta sul davanti, con la fodera visibile. Serve se nella scena la infila o la apre.', 0, 'worn open: lining and inside']],
+  'Maglia o camicia': DRESS('Su gruccia, manichino o ben stesa, tutta dentro la foto, maniche distese.', 'Collo, polsini, bottoni, stampa o logo, da vicino.'),
+  'Abito': DRESS('Su manichino o gruccia, dallo scollo all\'orlo, tutto dentro la foto.', 'Scollo, cintura, chiusura o ricamo, da vicino.'),
+  'Pantaloni o gonna': DRESS('Steso o su manichino, dalla vita all\'orlo, tutto dentro la foto.', 'Vita, chiusura, tasche o orlo, da vicino.'),
+  'Scarpe': [['fronte', 'Lato esterno', 'Una scarpa sola, di profilo, all\'altezza del pavimento.', 1, 'outer side view: silhouette, heel and sole height'], ['trequarti', 'Paio di tre quarti', 'Tutte e due, girate di 45 gradi, viste un po\' dall\'alto.', 1, 'the pair at three quarters'], ['dettaglio', 'Dettaglio che la distingue', 'Fibbia, cucitura, punta, logo o materiale, da vicino.', 1, 'the distinctive detail and material'], ['retro', 'Tallone', 'Da dietro, con il tacco intero.', 0, 'back view: heel'], ['sopra', 'Dall\'alto', 'Punta, lacci e collo del piede.', 0, 'top view'], ['suola', 'Suola', 'Utile se cammina o accavalla le gambe.', 0, 'sole'], WORN],
+  'Borsa': [['fronte', 'Fronte', 'In piedi, manici alzati, tutta dentro la foto.', 1, 'front view: shape and proportions'], ['trequarti', 'Tre quarti', 'Girata di 45 gradi: si deve capire quanto è profonda.', 1, 'three-quarter view: depth'], ['dettaglio', 'Dettaglio che la distingue', 'Chiusura, logo, metalli o cuciture, da vicino.', 1, 'the distinctive detail: closure, logo, hardware'], ['indossato', 'Al braccio o in spalla', 'Addosso a una persona, senza viso: fa capire quanto è grande.', 0, 'worn: real size and strap length; ignore whoever is carrying it'], ['retro', 'Retro', 'Girata di spalle.', 0, 'back view'], ['aperto', 'Aperta', 'Serve solo se nella scena la apre.', 0, 'open: inside']],
+};
+PHOTOS.Accessorio = PHOTOS.Altro = [['fronte', 'Fronte', 'Tutto dentro la foto, sfondo pulito.', 1, 'front view'], ['dettaglio', 'Dettaglio che lo distingue', 'Chiusura, logo, incisione o materiale, da vicino.', 1, 'the distinctive detail and material'], ['indossato', 'Indossato', 'Addosso, senza viso: fa capire quanto è grande.', 1, 'worn: real size and position; ignore whoever is wearing it'], ['retro', 'Retro', 'Girato dall\'altra parte.', 0, 'back view'], ['lato', 'Di lato', 'Fa vedere lo spessore.', 0, 'side view']];
+const slotsOf = it => PHOTOS[it.cat] || [];
+/* Le foto con il loro ruolo, nell'ordine di importanza; quelle senza ruolo in fondo */
+function itPhotos(it) { const o = slotsOf(it).map(x => x[0]), at = p => { const i = o.indexOf(it.tags?.[p]); return i < 0 ? 99 : i; }; return [...(it.photos || [])].sort((a, b) => at(a) - at(b)).map(p => ({ path: p, slot: slotsOf(it).find(x => x[0] === it.tags?.[p]) })); }
+const itMain = it => itPhotos(it)[0]?.path;
+const itMissing = it => slotsOf(it).filter(x => x[3] && !(it.photos || []).some(p => it.tags?.[p] === x[0]));
+/* Quali foto del capo mandare: il retro e il capo aperto solo se la scena li mostra */
+function itSend(it, c, n) {
+  const t = [c.desc, c.final].join(' ').toLowerCase(), back = /di spalle|da dietro|schiena|giravolta|si (gira|volta)|\bretro\b|from behind|back view|her back|his back|\bturn|\bspin/.test(t), opens = /apr[eiao]|infil|indossa (la|il|lo)|toglie|sfila|sbotton|open|put(s|ting)? (it )?on|slip|unbutton/.test(t);
+  const rank = x => { const k = x.slot?.[0]; return k === 'retro' ? (back ? 0.5 : 50) : k === 'aperto' ? (opens ? 0.6 : 60) : k ? slotsOf(it).findIndex(s => s[0] === k) : 99; };
+  return itPhotos(it).sort((a, b) => rank(a) - rank(b)).slice(0, n);
+}
 function vItems() {
   const all = Object.values(S.docs.item).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<h1>Merce</h1><p class="soft">Foto nitide, fronte e retro, con luce uniforme e sfondo pulito.</p>
-  <div class="film">${shot('newItem', '', '<span class="fill">Aggiungi un articolo</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#articolo-' + d.id, d.data.photos?.[0] ? media(d.data.photos[0]) : '<span class="fill">Senza foto</span>', d.data.name || 'Senza nome', d.data.cat || '')).join('')}</div>`;
+  view.innerHTML = `<h1>Merce</h1><p class="soft">I capi veri che il personaggio indosserà. Per ognuno ti dico quali foto allegare.</p>
+  <div class="film">${shot('newItem', '', '<span class="fill">Aggiungi un articolo</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#articolo-' + d.id, itMain(d.data) ? media(itMain(d.data)) : '<span class="fill">Senza foto</span>', d.data.name || 'Senza nome', !d.data.photos?.length ? 'Foto da allegare' : itMissing(d.data).length ? (itMissing(d.data).length === 1 ? 'Manca 1 foto' : `Mancano ${itMissing(d.data).length} foto`) : d.data.cat || '')).join('')}</div>`;
 }
 function vItem(id) {
   const c = D('item', id); if (!c) return go('#merce');
+  const sl = slotsOf(c), ph = itPhotos(c), miss = itMissing(c), extra = ph.filter(x => !x.slot), row = ([k, t, how, need]) => { const p = ph.find(x => x.slot?.[0] === k)?.path; return `<button class="pick" data-act="${p ? 'photo' : 'addPhoto'}" data-arg="${p ? esc(p) : k}">${p ? `<img src="${esc(S.urls[p] || '')}" alt="">` : '<i class="plus" aria-hidden="true"></i>'}<span><b>${t}${p ? '' : need ? ' <em class="need">Serve</em>' : ' <em class="soft">Utile</em>'}</b>${p ? 'Allegata. Tocca per vederla o cambiarla.' : how}</span></button>`; };
   view.innerHTML = `<a href="#merce" class="back">Tutta la merce</a><h1>${esc(c.name || 'Nuovo articolo')}</h1>
   <label for="iname">Nome</label><input id="iname" data-f="name" value="${esc(c.name)}" maxlength="60" placeholder="Giacca in lana nera">
   <label for="icat">Categoria</label><select id="icat" data-f="cat">${opt([['', 'Scegli'], ...CATS], c.cat)}</select>
-  <label for="inote">Dettagli da rispettare</label><textarea id="inote" data-f="note" style="min-height:70px" placeholder="Bottoni dorati, logo piccolo sul petto a sinistra">${esc(c.note)}</textarea>
-  <div class="film">${(c.photos || []).map((p, i) => shot('photo', i, media(p), ['Fronte', 'Retro', 'Dettaglio'][i] || 'Foto ' + (i + 1))).join('')}${(c.photos || []).length < 6 ? shot('addPhoto', '', '<span class="fill">Aggiungi foto</span>', '', '', false, 'new') : ''}</div>
-  <input type="file" id="file" accept="image/*" multiple hidden>
-  <div class="row"><button data-act="useItem" ${c.photos?.length ? '' : 'disabled'}>Crea un contenuto</button><button class="text danger" data-act="delete" data-arg="item">Elimina</button></div>`;
+  <section style="margin-top:28px"><header><h2>Foto da allegare</h2>${sl.length ? `<span class="soft small">${miss.length ? (miss.length === 1 ? 'Ne manca 1' : `Ne mancano ${miss.length}`) : 'Complete'}</span>` : ''}</header>
+    ${sl.length ? `<p class="soft small">Le foto con “Serve” sono indispensabili: quello che il motore non vede, se lo inventa.</p><div class="list">${sl.map(row).join('')}</div>` : '<p>Scegli la categoria: ti dico quali foto servono e come scattarle.</p>'}
+    ${extra.length ? `<h3>Altre foto</h3><div class="film">${extra.map(x => shot('photo', x.path, media(x.path), 'Da assegnare')).join('')}</div>` : ''}
+    <div class="row"><button class="go" data-act="addPhoto">Allega più foto insieme</button></div><input type="file" id="file" accept="image/*" multiple hidden>
+    <details><summary>Come scattarle bene</summary><ul class="tips"><li>Luce del giorno uniforme, senza flash e senza ombre nette.</li><li>Sfondo chiaro e vuoto, un solo capo per foto.</li><li>Capo stirato, dritto e tutto dentro l'inquadratura.</li><li>Telefono all'altezza del capo, non dall'alto in basso.</li><li>Stessa luce per tutte, così il colore non cambia.</li><li>Niente filtri: il colore deve essere quello vero.</li></ul></details></section>
+  <section><header><h2>Quello che le foto non dicono</h2></header>
+    <label for="ifit">Taglia e vestibilità</label><input id="ifit" data-f="fit" value="${esc(c.fit)}" maxlength="200" placeholder="Taglia M, morbida, lunga fino ai fianchi">
+    <label for="inote">Dettagli da rispettare</label><textarea id="inote" data-f="note" style="min-height:70px" placeholder="Bottoni dorati, logo piccolo sul petto a sinistra">${esc(c.note)}</textarea></section>
+  <div class="row"><button data-act="useItem" ${c.photos?.length ? '' : 'disabled'}>Crea un contenuto</button><button class="text danger" data-act="delete" data-arg="item">Elimina</button></div>${c.photos?.length && miss.length ? `<p class="small soft" style="margin-top:12px">Puoi già provare, ma mancano: ${miss.map(x => x[1].toLowerCase()).join(', ')}.</p>` : ''}`;
 }
 
 /* ---------- studio: gli scenari ---------- */
@@ -257,7 +291,7 @@ function vContent(id) {
   const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), sc = c.scene && D('scene', c.scene)?.image, used = ch ? refKeys(c, ch) : [], jobs = jobsOf('content', id), ready = c.character && c.items?.length && (c.desc || '').trim();
   view.innerHTML = `<a href="#crea" class="back">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
   <section><header><h2>Chi</h2></header><div class="list">${chars.map(d => `<button class="pick" data-act="pickChar" data-arg="${d.id}" aria-pressed="${c.character === d.id}"><img src="${esc(S.urls[d.data.face])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}${d.data.voice ? ', con voce' : ''}</span></button>`).join('') || '<p>Serve prima un personaggio con un volto scelto.</p><a class="button alt" href="#personaggi">Vai ai personaggi</a>'}</div></section>
-  <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[d.data.photos[0]])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
+  <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[itMain(d.data)])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${itMissing(d.data).length ? 'Mancano: ' + itMissing(d.data).map(x => x[1].toLowerCase()).join(', ') : esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
   <section><header><h2>Dove</h2></header><div class="list"><button class="pick" data-act="pickScene" data-arg="" aria-pressed="${!sc}"><span><b>Sfondo creato dall'AI</b>Ogni volta diverso, segue la tua descrizione della scena</span></button>${Object.values(S.docs.scene).filter(d => d.data.image).map(d => `<button class="pick" data-act="pickScene" data-arg="${d.id}" aria-pressed="${c.scene === d.id}"><img src="${esc(S.urls[d.data.image])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>Sempre lo stesso sfondo</span></button>`).join('')}</div><button class="alt" data-act="newScene">Crea uno scenario</button></section>
   <section><header><h2>Che contenuto</h2></header>
     ${seg('type', [['image', 'Foto'], ['video', 'Video']], c.type)}
@@ -267,7 +301,7 @@ function vContent(id) {
     <label for="desc">Descrivi la scena</label><textarea id="desc" data-f="desc" placeholder="${video ? 'Prende la giacca dalla sedia, la porta sulle spalle e si gira verso lo specchio' : 'In piedi vicino alla finestra, luce del mattino, mano in tasca'}">${esc(c.desc)}</textarea>
     ${helpRow(c)}
     ${video ? `<label for="speech">Cosa dice (facoltativo)</label><textarea id="speech" data-f="speech" maxlength="600" style="min-height:70px" placeholder="Guarda come cade bene questa giacca.">${esc(c.speech)}</textarea>
-      ${ch && !ch.voice ? '<p class="small soft">Questo personaggio non ha ancora una voce.</p>' : ''}<button class="alt" data-act="tts" ${ch?.voice && S.keys.elevenlabs ? '' : 'disabled'}>${c.audio ? 'Rifai la voce' : 'Crea la voce'}</button>${c.audio ? `<audio controls src="${esc(S.urls[c.audio])}"></audio><p class="small soft">Dura ${String((+c.audioSec).toFixed(1)).replace('.', ',')} secondi. <button class="text" data-act="noAudio">Togli la voce</button></p>` : ''}` : ''}
+      ${ch && !ch.voice ? '<p class="small soft">Questo personaggio non ha ancora una voce.</p>' : ''}<button class="alt" data-act="tts" ${ch?.voice && S.keys.elevenlabs ? '' : 'disabled'}>${c.audio ? 'Altra interpretazione' : 'Crea la voce'}</button>${c.audio ? `<audio controls src="${esc(S.urls[c.audio])}"></audio><p class="small soft">Dura ${String((+c.audioSec).toFixed(1)).replace('.', ',')} secondi. <button class="text" data-act="noAudio">Togli la voce</button></p>` : ''}` : ''}
   </section>
   <section class="${ready ? '' : 'off'}"><header><h2>Revisione</h2></header>${keyNote('claude')}
     <p class="soft small">Prima di spendere, controlliamo il prompt e scegli tra tre varianti.</p>
@@ -370,7 +404,11 @@ function contentJob(c, faces = 4) {
   const ch = D('character', c.character), keys = refKeys(c, ch, faces), who = keys.map(k => refPath(ch, k)), its = c.items.map(i => D('item', i)).filter(Boolean), video = c.type === 'video';
   const place = c.scene && D('scene', c.scene)?.image, max = place ? 9 : 10;
   const refs = [...who], lines = [`Reference images 1${who.length > 1 ? '-' + who.length : ''}: the same adult person. ${keys.map((k, i) => `Image ${i + 1}: ${VIEWS.find(v => v[0] === k)[4]}.`).join(' ')} Keep face, hair, skin and body identical to these images; do not blend their expressions.`];
-  its.forEach(it => { const ph = it.photos.slice(0, Math.max(1, Math.floor((max - who.length) / its.length))).slice(0, max - refs.length); if (!ph.length) return; const a = refs.length + 1; refs.push(...ph); lines.push(`Reference images ${a}${ph.length > 1 ? '-' + refs.length : ''}: product "${it.name || it.cat || 'item'}" (${it.cat || 'item'}). Reproduce it exactly: cut, color, fabric, seams, logo.${it.note ? ' Details: ' + it.note + '.' : ''}`); });
+  its.forEach(it => {
+    const ph = itSend(it, c, Math.min(4, Math.max(1, Math.floor((max - who.length) / its.length)), max - refs.length)); if (!ph.length) return;
+    const a = refs.length + 1; refs.push(...ph.map(x => x.path));
+    lines.push(`Reference image${ph.length > 1 ? 's' : ''} ${a}${ph.length > 1 ? '-' + refs.length : ''}: photos of the real product for sale, "${it.name || it.cat || 'item'}"${it.cat ? ` (${it.cat})` : ''}. ${ph.map((x, i) => x.slot ? `Image ${a + i}: ${x.slot[4]}.` : '').filter(Boolean).join(' ')} The person ${it.cat === 'Borsa' ? 'carries' : 'wears'} exactly this product and it must stay clearly visible. Reproduce it identically: cut, length, color, fabric, seams, closures, logo position. Do not redesign, simplify or add anything.${it.fit ? ' Fit: ' + it.fit + '.' : ''}${it.note ? ' Details: ' + it.note + '.' : ''}`);
+  });
   if (place) { refs.push(place); lines.push(`Reference image ${refs.length}: the location. The scene takes place exactly here: same walls, floor, furniture, colors and light direction. Use it only for the place, and light the person coherently with it.`); }
   let p = lines.join('\n') + '\n\n' + (c.final || c.desc).trim() + '\n\nPhotorealistic, natural skin texture, real fabric behaviour, natural light.';
   if (video) p += c.audio ? ' The person speaks to camera using exactly the voice and words of the reference audio, in Italian, with accurate lip sync.' : ' Nobody speaks.';
@@ -402,8 +440,8 @@ function helpContext(kind, c) {
   if (kind === 'scene') return { refs: c.image ? [c.image] : [], text: `Scenario "${c.name || 'senza nome'}", formato ${c.aspect || '9:16'}. Descrizione attuale: ${c.desc || 'ancora vuota'}` };
   const ch = D('character', c.character), its = (c.items || []).map(i => D('item', i)).filter(Boolean), sc = c.scene && D('scene', c.scene);
   return {
-    refs: [ch && (ch.views?.fronte || ch.face), ...its.map(i => i.photos?.[0])].filter(Boolean),
-    text: [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, ch ? `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}` : 'Personaggio non ancora scelto.', ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.note || ''}`), 'Le immagini allegate, se ci sono, mostrano prima il personaggio e poi gli articoli.', sc?.image ? `Scenario fisso già scelto (non proporre altri luoghi): ${sc.name || ''}. ${sc.desc || ''}` : 'Sfondo libero: descrivilo tu.', c.speech ? `Battuta attuale: "${c.speech}"` : '', `Descrizione attuale: ${c.desc || 'ancora vuota'}`].filter(Boolean).join('\n'),
+    refs: [ch && (ch.views?.fronte || ch.face), ...its.map(itMain)].filter(Boolean),
+    text: [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, ch ? `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}` : 'Personaggio non ancora scelto.', ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.fit || ''} ${i.note || ''}`), 'Le immagini allegate, se ci sono, mostrano prima il personaggio e poi gli articoli.', sc?.image ? `Scenario fisso già scelto (non proporre altri luoghi): ${sc.name || ''}. ${sc.desc || ''}` : 'Sfondo libero: descrivilo tu.', c.speech ? `Battuta attuale: "${c.speech}"` : '', `Descrizione attuale: ${c.desc || 'ancora vuota'}`].filter(Boolean).join('\n'),
   };
 }
 
@@ -601,10 +639,11 @@ const A = {
   },
   useVoice(i) { const v = S.voices[i], c = D('character', cur.id); c.voice = { id: v.id, name: v.name, preview: /^https:/.test(v.preview || '') ? v.preview : null, model: v.category === 'generated' ? 'eleven_multilingual_v2' : 'eleven_v4' }; delete c.tryAudio; save('character', cur.id); close(); route(); },
   designVoice() { const c = D('character', cur.id); open(`<h2>Crea una voce</h2><label for="vd">Come deve essere</label><textarea id="vd" data-f="voiceDesc" maxlength="1000" placeholder="Donna italiana di circa 30 anni, voce calda e naturale, ritmo tranquillo, tono da amica">${esc(c.voiceDesc)}</textarea><div class="row" style="margin:12px 0"><button class="alt" data-act="helpVoice" ${S.keys.claude ? '' : 'disabled'}>Scrivilo con Claude</button>${c.voiceBefore ? '<button class="text" data-act="undoVoice">Rimetti il testo di prima</button>' : ''}</div><p class="small soft">Creare le proposte usa i crediti del tuo piano ElevenLabs.</p><button class="go" data-act="makeVoice">Crea le proposte</button><div id="vprev"></div>`); },
+  otherTake() { const v = D('character', cur.id).voice; v.seed = (v.seed ?? 7) + 1; save('character', cur.id); return A.tryVoice(); },
   undoVoice() { const c = D('character', cur.id); c.voiceDesc = c.voiceBefore; delete c.voiceBefore; save('character', cur.id); A.designVoice(); },
   async makeVoice() { const d = $('#vd').value.trim(), c = D('character', cur.id); c.voiceDesc = d; save('character', cur.id); $('#vprev').textContent = 'Creo le voci…'; const r = await api('voice_design', { description: d }); S.previews = r.previews; $('#vprev').innerHTML = r.previews.map((p, i) => `<div class="note"><audio controls src="data:${esc(p.type || 'audio/mpeg')};base64,${esc(p.audio)}"></audio><button class="alt" data-act="keepVoice" data-arg="${i}">Salva questa</button></div>`).join(''); },
   async keepVoice(i) { const c = D('character', cur.id), r = await api('voice_save', { generated_id: S.previews[i].id, description: c.voiceDesc, name: 'Voce di ' + (c.name || 'personaggio') }); c.voice = { id: r.id, name: r.name || 'Voce di ' + (c.name || 'personaggio'), model: 'eleven_v4' }; S.voices = null; save('character', cur.id); close(); route(); toast('Voce salvata.'); },
-  async tryVoice() { const id = cur.id, c = D('character', id); if (c.voice.preview === undefined) { S.voices ||= (await api('voices')).voices; c.voice.preview = S.voices.find(v => v.id === c.voice.id)?.preview || null; } const r = await api('tts', { kind: 'character', id, voice: c.voice.id, model: vmodel(c.voice), settings: vset(c.voice), text: $('#try').value }); await loadUrls([r.path]); c.tryAudio = r.path; save('character', id); route(); },
+  async tryVoice() { const id = cur.id, c = D('character', id); if (c.voice.preview === undefined) { S.voices ||= (await api('voices')).voices; c.voice.preview = S.voices.find(v => v.id === c.voice.id)?.preview || null; } const r = await api('tts', { kind: 'character', id, voice: c.voice.id, model: vmodel(c.voice), settings: vset(c.voice), seed: c.voice.seed ?? 7, text: $('#try').value }); await loadUrls([r.path]); c.tryAudio = r.path; save('character', id); route(); },
   // Rifà la stessa frase dell'anteprima con più impostazioni, misura quale suona più simile e la propone
   async matchVoice() {
     const id = cur.id, c = D('character', id), v = c.voice, say = t => open(`<h2>Confronto la voce</h2><p style="margin-top:8px">${esc(t)}</p>`);
@@ -613,16 +652,16 @@ const A = {
     let n = 0, len = 0; while (n < w.length) { len += w[n][0].length + 1; n++; if ((len >= 60 && /[.!?…]$/.test(w[n - 1][0])) || len >= 170) break; }
     const text = w.slice(0, n).map(x => x[0]).join(' '), to = w[n] ? (w[n - 1][2] + w[n][1]) / 2 : w[n - 1][2] + .15;
     const ref = await voiceFeat(await (await fetch(s.preview)).arrayBuffer(), Math.max(0, w[0][1] - .05), to), M = 'eleven_multilingual_v2', st = s.settings || {};
-    const tries = [{ model: M, stability: st.stability ?? .5, similarity_boost: st.similarity_boost ?? .75, style: st.style ?? 0, speed: 1 }, { model: M, stability: .4, similarity_boost: .9, style: 0, speed: 1 }, { model: M, stability: .65, similarity_boost: 1, style: 0, speed: 1 }, { model: 'eleven_v4', stability: .5, similarity_boost: .9 }], out = [];
-    const make = async x => { const r = await api('tts', { kind: 'character', id, voice: v.id, model: x.model, settings: x, text }); await loadUrls([r.path]); const f = await voiceFeat(await (await fetch(S.urls[r.path])).arrayBuffer()); out.push({ ...x, path: r.path, f, d: voiceDist(ref, f) }); };
+    const own = { model: M, stability: st.stability ?? .5, similarity_boost: st.similarity_boost ?? .75, style: st.style ?? 0, speed: st.speed ?? 1 }, tries = [own, { ...own, stability: Math.min(1, own.stability + .25) }, { ...own, similarity_boost: 1 }, { model: 'eleven_v4', stability: .5, similarity_boost: .9 }], out = [];
+    const make = async x => { const r = await api('tts', { kind: 'character', id, voice: v.id, model: x.model, settings: x, seed: v.seed ?? 7, text }); await loadUrls([r.path]); const f = await voiceFeat(await (await fetch(S.urls[r.path])).arrayBuffer()); out.push({ ...x, path: r.path, f, d: voiceDist(ref, f) }); };
     for (const [i, x] of tries.entries()) { say(`Rifaccio la stessa frase: prova ${i + 1} di ${tries.length + 1}…`); try { await make(x); } catch (e) { if (!out.length && i === tries.length - 1) throw e; } }
     out.sort((a, b) => a.d.tot - b.d.tot);
-    const best = out[0], sp = Math.min(1.15, Math.max(.85, best.f.sec / ref.sec)); // i tempi si correggono con la velocità
-    if (best.model === M && Math.abs(sp - 1) > .03) { say('Sistemo i tempi…'); try { await make({ ...best, speed: +sp.toFixed(2) }); } catch { /* resta la migliore */ } }
+    const best = out[0], sp = Math.min(1.2, Math.max(.7, (best.speed || 1) * best.f.sec / ref.sec)); // i tempi si correggono con la velocità
+    if (best.model === M && Math.abs(sp - best.speed) > .03) { say('Sistemo i tempi…'); try { await make({ ...best, speed: +sp.toFixed(2) }); } catch { /* resta la migliore */ } }
     out.sort((a, b) => a.d.tot - b.d.tot); S.match = out;
     if (cur.id !== id) return toast('Confronto della voce pronto.');
     const pc = (a, b) => { const k = Math.round((a / b - 1) * 100); return k ? (k > 0 ? '+' : '') + k + '%' : 'uguale'; };
-    open(`<h2>Stessa frase, a confronto</h2><p class="small soft" style="margin-top:8px">“${esc(text)}”</p><div class="note"><b>Originale</b><audio controls src="${ref.url}"></audio></div><div class="list">${out.slice(0, 3).map((x, i) => `<div class="note"><b>${i ? 'Alternativa' : 'La più vicina'}</b><audio controls src="${esc(S.urls[x.path])}"></audio><p class="small soft">Tono ${pc(x.f.f0, ref.f0)}, tempi ${pc(x.f.sec, ref.sec)}, differenza di timbro ${x.d.spec.toFixed(1).replace('.', ',')}. ${VMODELS.find(m => m[0] === x.model)[1].split(',')[0]}.</p><button class="${i ? 'alt' : 'go'}" data-act="useMatch" data-arg="${i}">Usa questa</button></div>`).join('')}</div><button class="alt" data-act="close" style="margin-top:12px">Chiudi</button>`);
+    open(`<h2>Stessa frase, a confronto</h2><p class="small soft" style="margin-top:8px">“${esc(text)}”</p>${s.language && !/^it/.test(s.language) ? '<p><b>L\'anteprima di questa voce non è in italiano.</b> Il confronto usa la sua lingua; in italiano la stessa voce cambia accento e melodia. Per avere un\'anteprima uguale al risultato, crea la voce qui con “Creane una nuova”.</p>' : ''}<div class="note"><b>Originale</b><audio controls src="${ref.url}"></audio></div><div class="list">${out.slice(0, 3).map((x, i) => `<div class="note"><b>${i ? 'Alternativa' : 'La più vicina'}</b><audio controls src="${esc(S.urls[x.path])}"></audio><p class="small soft">Tono ${pc(x.f.f0, ref.f0)}, tempi ${pc(x.f.sec, ref.sec)}, differenza di timbro ${x.d.spec.toFixed(1).replace('.', ',')}. ${VMODELS.find(m => m[0] === x.model)[1].split(',')[0]}.</p><button class="${i ? 'alt' : 'go'}" data-act="useMatch" data-arg="${i}">Usa questa</button></div>`).join('')}</div><button class="alt" data-act="close" style="margin-top:12px">Chiudi</button>`);
   },
   useMatch(i) { const x = S.match[i], c = D('character', cur.id), { model, stability, similarity_boost, style, speed } = x; Object.assign(c.voice, { model, settings: { model, stability, similarity_boost, style, speed } }); delete c.tryAudio; save('character', cur.id); close(); route(); toast('Impostazioni della voce salvate: valgono anche nei video.'); },
   confirmChar() { const c = D('character', cur.id); if (c.ok) { c.ok = false; save('character', cur.id); return route(); } if (!c.name?.trim()) { $('#name').focus(); return toast('Dai un nome al personaggio.'); } if (!c.face) return toast('Scegli prima il volto.'); if (!c.views?.primo_piano || !c.views?.fronte) return toast('Approva almeno volto neutro e figura intera.'); c.ok = true; save('character', cur.id, true); go('#personaggi'); toast(c.name + ' è pronto da usare.'); },
@@ -636,21 +675,24 @@ const A = {
     if (kind !== 'content') Object.values(S.docs.content).forEach(d => { const c = d.data; if (c.scene === id) { c.scene = null; save('content', d.id); } if (c.character === id || c.items?.includes(id)) { if (c.character === id) c.character = null; c.items = (c.items || []).filter(x => x !== id); save('content', d.id); } });
     go({ character: '#personaggi', item: '#merce', content: '#crea', scene: '#studio' }[kind]);
   },
-  addPhoto: () => $('#file').click(),
-  photo(i) { const c = D('item', cur.id), p = c.photos[i]; open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button class="alt" data-act="close">Chiudi</button>${+i ? `<button class="alt" data-act="firstPhoto" data-arg="${i}">Metti per prima</button>` : ''}<button class="text danger" data-act="delPhoto" data-arg="${i}">Togli</button></div>`); },
-  firstPhoto(i) { const c = D('item', cur.id); c.photos.unshift(...c.photos.splice(i, 1)); save('item', cur.id); close(); route(); },
-  delPhoto(i) { const c = D('item', cur.id); c.photos.splice(i, 1); save('item', cur.id); close(); route(); },
+  addPhoto(k) { slotNow = k || null; const f = $('#file'); f.multiple = !k; f.click(); },
+  photo(p) {
+    const c = D('item', cur.id), k = c.tags?.[p] || '';
+    open(`<img src="${esc(S.urls[p])}" alt=""><label for="pslot">Cosa mostra</label><select id="pslot" data-photo="${esc(p)}">${opt([['', 'Da assegnare'], ...slotsOf(c).map(x => [x[0], x[1]])], k)}</select><div class="row" style="margin-top:14px"><button class="alt" data-act="close">Chiudi</button>${k ? `<button class="alt" data-act="swapPhoto" data-arg="${k}">Sostituisci</button>` : ''}<button class="text danger" data-act="delPhoto" data-arg="${esc(p)}">Togli</button></div>`);
+  },
+  swapPhoto(k) { close(); A.addPhoto(k); },
+  delPhoto(p) { const c = D('item', cur.id); c.photos = c.photos.filter(x => x !== p); if (c.tags) delete c.tags[p]; save('item', cur.id); close(); route(); },
   pickChar(id) { const c = D('content', cur.id); if (c.character !== id) { c.character = id; delete c.audio; delete c.refs; } save('content', cur.id); route(); },
   pickRef(k) { const c = D('content', cur.id), l = refKeys(c, D('character', c.character)), n = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; if (!n.length) return toast('Serve almeno un\'immagine del personaggio.'); c.refs = VIEWS.map(v => v[0]).filter(x => n.includes(x)); save('content', cur.id); route(); },
   autoRefs() { const c = D('content', cur.id); delete c.refs; save('content', cur.id); route(); },
   pickItem(id) { const c = D('content', cur.id), i = (c.items ||= []).indexOf(id); if (i < 0 && c.items.length >= 5) return toast('Massimo 5 articoli per contenuto.'); i < 0 ? c.items.push(id) : c.items.splice(i, 1); save('content', cur.id); route(); },
-  async tts() { const id = cur.id, c = D('content', id), v = D('character', c.character).voice; if (!c.speech?.trim()) return toast('Scrivi cosa deve dire.'); const r = await api('tts', { kind: 'content', id, voice: v.id, model: vmodel(v), settings: vset(v), text: c.speech }); await loadUrls([r.path]); c.audio = r.path; c.audioSec = r.seconds; const need = Math.ceil(r.seconds + 1); if ((c.duration || 5) < need) { c.duration = [4, 5, 6, 8, 10, 12, 15, 20, 30].find(n => n >= need) || 30; toast(`Ho portato il video a ${c.duration} secondi per farci stare la voce.`); } save('content', id); route(); },
+  async tts() { const id = cur.id, c = D('content', id), v = D('character', c.character).voice; if (!c.speech?.trim()) return toast('Scrivi cosa deve dire.'); if (c.audio && c.audioText === c.speech) c.take = (c.take || 0) + 1; else c.take = 0; const r = await api('tts', { kind: 'content', id, voice: v.id, model: vmodel(v), settings: vset(v), seed: (v.seed ?? 7) + (c.take || 0), text: c.speech }); await loadUrls([r.path]); c.audio = r.path; c.audioText = c.speech; c.audioSec = r.seconds; const need = Math.ceil(r.seconds + 1); if ((c.duration || 5) < need) { c.duration = [4, 5, 6, 8, 10, 12, 15, 20, 30].find(n => n >= need) || 30; toast(`Ho portato il video a ${c.duration} secondi per farci stare la voce.`); } save('content', id); route(); },
   noAudio() { const c = D('content', cur.id); delete c.audio; delete c.audioSec; save('content', cur.id); route(); },
   async review() {
     const id = cur.id, c = D('content', id), ch = D('character', c.character), its = c.items.map(i => D('item', i)).filter(Boolean);
     const sc = c.scene && D('scene', c.scene)?.image ? D('scene', c.scene) : null; toast('Leggo prompt e foto…');
-    const text = [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}`, ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.note || ''}`), c.type === 'video' && c.speech ? `Battuta detta in camera${c.audio ? `, audio di ${(+c.audioSec).toFixed(1)} secondi` : ''}: "${c.speech}"` : '', sc ? `Scenario fisso scelto, da non cambiare: ${sc.name || ''}. ${sc.desc || ''}` : '', `Le immagini allegate sono, in ordine: il personaggio, poi gli articoli${sc ? ', infine lo scenario' : ''}.`, `Richiesta dell'utente: ${c.desc}`].filter(Boolean).join('\n');
-    const r = await api('review', { id: uid(), target_id: id, text, refs: [refPath(ch, 'primo_piano'), ch.views?.fronte, ...its.map(i => i.photos[0]).slice(0, 3), sc?.image].filter(Boolean) });
+    const text = [`Contenuto: ${c.type === 'video' ? 'video di ' + (c.duration || 5) + ' secondi' : 'foto'}, formato ${c.aspect}.`, `Personaggio "${ch.name || ''}": ${ch.mode === 'libero' ? ch.prompt || '' : guided(ch.answers)}`, ...its.map(i => `Articolo: ${i.name || ''} (${i.cat || ''}). ${i.fit || ''} ${i.note || ''}`), c.type === 'video' && c.speech ? `Battuta detta in camera${c.audio ? `, audio di ${(+c.audioSec).toFixed(1)} secondi` : ''}: "${c.speech}"` : '', sc ? `Scenario fisso scelto, da non cambiare: ${sc.name || ''}. ${sc.desc || ''}` : '', `Le immagini allegate sono, in ordine: il personaggio, poi gli articoli${sc ? ', infine lo scenario' : ''}.`, `Richiesta dell'utente: ${c.desc}`].filter(Boolean).join('\n');
+    const r = await api('review', { id: uid(), target_id: id, text, refs: [refPath(ch, 'primo_piano'), ch.views?.fronte, ...its.map(itMain).slice(0, 3), sc?.image].filter(Boolean) });
     c.review = r; c.variant = null; save('content', id); refresh(); toast('Revisione pronta.');
   },
   variant(i) { const c = D('content', cur.id); c.variant = +i; c.final = c.review.varianti[i].prompt; save('content', cur.id); route(); },
@@ -683,25 +725,38 @@ document.addEventListener('input', e => {
   }
   save(cur.kind, cur.id);
 });
+/* Foto dei capi: si allegano toccando il riquadro, tutte insieme, incollandole o trascinandole */
+let slotNow = null;
+function tagPhoto(c, p, k) { c.tags ||= {}; if (k) for (const x in c.tags) if (c.tags[x] === k && x !== p) delete c.tags[x]; k ? c.tags[p] = k : delete c.tags[p]; }
+async function addPhotos(files, slot) {
+  const id = cur.id, c = D('item', id); if (!c) return; let n = 0;
+  files = files.filter(f => !f.type || f.type.startsWith('image/'));
+  for (const f of files.slice(0, slot ? 1 : 12 - c.photos.length)) {
+    try {
+      toast(files.length > 1 ? `Allego la foto ${n + 1} di ${files.length}…` : 'Allego la foto…'); const blob = await shrink(f), u = await api('upload', { kind: 'item', id, ext: 'jpg' });
+      const r = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); if (!r.ok) throw new Error('Caricamento non riuscito: riprova.');
+      const old = slot && c.photos.find(p => c.tags?.[p] === slot); if (old) { c.photos = c.photos.filter(p => p !== old); delete c.tags[old]; }
+      c.photos.push(u.path); if (slot) tagPhoto(c, u.path, slot); n++; save('item', id, true); await loadUrls([u.path]); if (cur.id === id) route();
+    } catch (err) { toast(err.message); }
+  }
+  if (n && !slot) toast(n === 1 ? 'Foto allegata: toccala e di\' cosa mostra.' : n + ' foto allegate: toccale e di\' cosa mostra ognuna.'); else if (n) toast('Foto allegata.');
+}
+document.addEventListener('dragover', e => { if (cur.kind === 'item') e.preventDefault(); });
+document.addEventListener('drop', e => { if (cur.kind !== 'item' || !e.dataTransfer?.files.length) return; e.preventDefault(); const t = e.target.closest?.('[data-act=addPhoto][data-arg]'); addPhotos([...e.dataTransfer.files], t?.dataset.arg || null); });
 /* I pulsanti che dipendono dai campi si aggiornano uscendo dal campo */
 document.addEventListener('paste', e => {
-  const f = [...(e.clipboardData?.files || [])]; if (!$('#sheet #gfile') || !f.length) return;
+  const f = [...(e.clipboardData?.files || [])]; if (cur.kind === 'item' && !sheet.open && f.length) { e.preventDefault(); return void addPhotos(f, null); }
+  if (!$('#sheet #gfile') || !f.length) return;
   e.preventDefault(); importImages(f).catch(err => toast(err.message));
 });
 document.addEventListener('change', async e => {
   if (e.target.id === 'gfile') { const f = [...e.target.files]; e.target.value = ''; return importImages(f).catch(err => toast(err.message)); }
+  if (e.target.id === 'pslot') { const c = D('item', cur.id), p = e.target.dataset.photo; tagPhoto(c, p, e.target.value); save('item', cur.id); close(); return route(); }
   if (e.target.id === 'file') {
-    const files = [...e.target.files], id = cur.id, c = D('item', id); e.target.value = '';
-    for (const f of files.slice(0, 6 - c.photos.length)) {
-      try {
-        toast('Carico la foto…'); const blob = await shrink(f), u = await api('upload', { kind: 'item', id, ext: 'jpg' });
-        const r = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); if (!r.ok) throw new Error('Caricamento non riuscito: riprova.');
-        c.photos.push(u.path); save('item', id, true); await loadUrls([u.path]); if (cur.id === id) route();
-      } catch (err) { toast(err.message); }
-    }
+    const files = [...e.target.files]; e.target.value = ''; const k = slotNow; slotNow = null; await addPhotos(files, k);
     return;
   }
-  if (e.target.dataset?.f && ['content', 'item', 'settings', 'character', 'scene'].includes(cur.kind)) { const next = e.target.tagName === 'SELECT'; if (next || cur.kind !== 'character' || e.target.id === 'name') setTimeout(refresh, 0); }
+  if (e.target.dataset?.f && ['content', 'item', 'settings', 'character', 'scene'].includes(cur.kind)) { const next = e.target.tagName === 'SELECT'; if (next || cur.kind !== 'character' || e.target.id === 'name') setTimeout(next ? route : refresh, 0); }
 });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'lock') return; e.preventDefault();
