@@ -83,7 +83,7 @@ async function poll() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
 /* ---------- motori ---------- */
-const nameOf = id => id === 'upload' ? 'Foto caricata da te' : id === 'chatgpt' ? 'ChatGPT, dal tuo abbonamento' : id === 'openai' ? 'GPT Image (OpenAI)' : (S.models.find(m => m.id === id)?.name || (set().extra || []).find(m => m.id === id)?.name || id);
+const nameOf = id => id === 'upload' ? 'Foto caricata da te' : id === 'chatgpt' ? 'ChatGPT, dal tuo abbonamento' : id === 'openai' ? 'GPT Image (OpenAI)' : id === 'gemini-nano-banana-3' ? 'Nano Banana 3' : (S.models.find(m => m.id === id)?.name || (set().extra || []).find(m => m.id === id)?.name || id);
 function engine(type, tier) {
   const s = set(), chosen = type === 'image' ? s.imageEngine : tier === 'bozza' ? s.draftEngine : s.finalEngine;
   if (chosen) return chosen;
@@ -97,6 +97,7 @@ async function checkEngines() {
 }
 
 /* ---------- pezzi di interfaccia ---------- */
+const nano = (act, arg = '', on = true, verb = 'Crea', cls = '') => `<button class="alt ${cls}" data-act="nano" data-arg="${esc(act + '|' + arg)}" ${on ? '' : 'disabled'}>${verb} con Nano Banana</button>`;
 const MARK = '<svg class="mark" viewBox="0 0 100 133" preserveAspectRatio="none" aria-hidden="true"><path d="M22 9C58-1 95 12 96 52c1 42-12 76-50 77C14 130 3 98 5 58 6 26 24 7 63 6"/></svg>';
 const media = p => !S.urls[p] ? '<span class="fill">Carico…</span>' : /mp4$/.test(p) ? `<video src="${esc(S.urls[p])}#t=0.1" muted playsinline preload="metadata"></video><span class="play">video</span>` : `<img src="${esc(S.urls[p])}" alt="" loading="lazy">`;
 const shot = (act, arg, inner, cap = '', sub = '', marked, cls = '') => `<button class="shot ${cls}" data-act="${act}" data-arg="${esc(arg)}"><span class="ph">${inner}${marked ? MARK : ''}</span>${cap ? `<b>${esc(cap)}</b>` : ''}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
@@ -185,13 +186,13 @@ function vCharacter(id) {
   <section id="s-volto"><header><h2>Scegli il volto</h2></header>
     <p class="soft small">Genera qualche proposta e cerchia quella giusta: diventa la base di tutte le altre immagini.</p>
     <div class="film">${prop.map(j => jobShot(j, c.face, 'face')).join('') || '<div class="shot"><span class="ph"><span class="fill">Qui arrivano le proposte</span></span></div>'}</div>
-    <div class="row"><button class="go" data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button> <button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button></div>
+    <div class="row"><button class="go" data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button> ${nano('proposals')} <button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button></div>
   </section>
   <section id="s-viste" class="${c.face ? '' : 'off'}"><header><h2>Immagini di riferimento</h2><span class="soft small">${done} di ${VIEWS.length} approvate</span></header>
     <p class="soft small">Si parte dal volto neutro: approvalo e le altre nascono da lì. Poi l'app manda ai motori solo quelle che servono alla scena.</p>
     <div class="film">${VIEWS.map(([k, t, , when]) => { const l = jobsOf('character', id, k), last = l[0]; return views[k] ? shot('view', k, media(views[k]), t, 'Approvata', true) : last ? (running(last) ? jobShot(last) : shot('view', k, last.status === 'failed' ? '<span class="fill">Non riuscita</span>' : media(last.results[0]), t, 'Da approvare')) : shot('view', k, '<span class="fill">Da creare</span>', t, when, false, 'new'); }).join('')}</div>
     <div class="row">${!views.primo_piano && jobsOf('character', id, 'primo_piano').some(j => j.results.length) ? '<button data-act="view" data-arg="primo_piano">Guarda e approva il volto neutro</button>'
-      : `<button data-act="allViews" ${c.face && todo(id).length ? '' : 'disabled'}>${views.primo_piano ? 'Crea quelle mancanti' : 'Crea il volto neutro'}</button>${todo(id)[0] ? `<button class="alt" data-act="gpt" data-arg="${todo(id)[0][0]}" ${c.face ? '' : 'disabled'}>Con ChatGPT: ${todo(id)[0][1].toLowerCase()}</button>` : ''}`}</div>
+      : `<button data-act="allViews" ${c.face && todo(id).length ? '' : 'disabled'}>${views.primo_piano ? 'Crea quelle mancanti' : 'Crea il volto neutro'}</button>${nano('allViews', '', c.face && todo(id).length)}${todo(id)[0] ? `<button class="alt" data-act="gpt" data-arg="${todo(id)[0][0]}" ${c.face ? '' : 'disabled'}>Con ChatGPT: ${todo(id)[0][1].toLowerCase()}</button>` : ''}`}</div>
     <p class="soft small" style="margin-top:12px">Con ChatGPT le fai una alla volta: riportata la prima, il pulsante passa alla successiva. Per farne una precisa o rifarla, toccala.</p>
     <div class="note"><b>Sono la stessa persona?</b><p class="small" style="margin:4px 0 12px">Claude confronta tutte le immagini con il volto scelto, tratto per tratto, e ti dice cosa rifare. Costa pochi centesimi.</p><div class="row"><button class="alt" data-act="check" ${S.keys.claude && c.face && checkList(id).length ? '' : 'disabled'}>Controlla con Claude</button>${c.check ? '<button class="text" data-act="showCheck">Rivedi l\'ultimo controllo</button>' : ''}</div></div>
   </section>
@@ -296,7 +297,7 @@ function vScene(id) {
     <div class="row"><button class="${pics.length ? 'alt' : 'go'}" data-act="addPics">Aggiungi foto</button></div><input type="file" id="gfile" accept="image/*" multiple hidden>
     <h3>${pics.length ? 'Crea un\'altra foto dello stesso posto' : 'Oppure falla creare'}</h3>
     ${pics.length ? `<label for="shotText">Cosa si deve vedere</label><textarea id="shotText" data-f="shotText" style="min-height:80px" placeholder="L'angolo opposto, con una scrivania e due microfoni. Stessa finestra e stesso pavimento.">${esc(c.shotText)}</textarea><div class="row" style="margin:12px 0"><button class="alt" data-act="helpShot" ${S.keys.claude ? '' : 'disabled'}>Scrivilo con Claude</button></div>` : '<p class="soft small">Parte dalla descrizione qui sopra.</p>'}
-    <div class="row"><button class="go" data-act="makePic" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>Crea con Higgsfield</button><button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button></div></section>
+    <div class="row"><button class="go" data-act="makePic" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>Crea con Higgsfield</button>${nano('makePic')}<button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button></div></section>
   <section id="c-name"><header><h2>Salva con un nome</h2></header><label for="sname">Nome dello scenario</label><input id="sname" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="Atelier chiaro">
     <div class="row" style="margin-top:14px"><button data-act="confirmScene">${c.ok ? 'Riapri la costruzione' : 'Conferma scenario'}</button><button class="text danger" data-act="delete" data-arg="scene">Elimina</button></div></section>`;
 }
@@ -343,7 +344,7 @@ function vContent(id) {
   </section>`}
   <section class="${ready ? '' : 'off'}"><header><h2>Genera</h2></header>${std.length ? `<p class="soft small">${std.length === 1 ? 'Una foto' : std.length + ' foto'}: ${std.map(x => x[1].toLowerCase()).join(', ')}. Per ognuna invio le immagini adatte di personaggio e prodotti.</p>` : ch && !video ? `<p class="soft small">Immagini del personaggio che verranno inviate${c.refs ? ', scelte da te' : ', scelte in base alla scena'}. Tocca per cambiarle: di solito ne bastano 3 o 4.</p>
     <div class="chips">${VIEWS.filter(([k]) => ch.views?.[k] || k === 'primo_piano').map(([k, t]) => `<button class="alt" data-act="pickRef" data-arg="${k}" aria-pressed="${used.includes(k)}">${t}</button>`).join('')}</div><div class="row" style="margin-bottom:14px">${c.refs ? '<button class="text" data-act="autoRefs">Torna alla scelta automatica</button>' : ''}</div>` : ''}<button class="wide go" data-act="launch" ${ready && (S.keys.higgsfield || (S.keys.openai && !video)) ? '' : 'disabled'}>Crea con Higgsfield</button>
-    ${video ? '' : `<button class="alt wide" style="margin-top:10px" data-act="gpt" data-arg="${std.length ? 'std-' + std[0][0] : 'risultato'}" ${ready ? '' : 'disabled'}>Crea con ChatGPT</button>`}
+    ${video ? '' : `<div style="margin-top:10px">${nano('launch', '', ready, 'Crea', 'wide')}</div><button class="alt wide" style="margin-top:10px" data-act="gpt" data-arg="${std.length ? 'std-' + std[0][0] : 'risultato'}" ${ready ? '' : 'disabled'}>Crea con ChatGPT</button>`}
     ${jobs.length ? `<div class="film">${jobs.map(j => jobShot(j)).join('')}</div>` : ''}
     <div class="row" style="margin-top:12px"><button class="alt" data-act="dupContent">Duplica per cambiare qualcosa</button><button class="text danger" data-act="delete" data-arg="content">Elimina</button></div></section>`;
 }
@@ -366,7 +367,7 @@ function costInfo(x) {
   const its = (D('content', x.target_id)?.items || []).map(i => D('item', i)?.name).filter(Boolean).join(', ');
   return x.type === 'video' ? { group: 'Video', what: `Video di ${x.duration || '?'} secondi${x.resolution ? ', ' + x.resolution : ''}`, name: its } : { group: 'Foto con i prodotti', what: 'Foto', name: its };
 }
-const SERVICE = { higgsfield: 'Higgsfield', claude: 'Claude', openai: 'OpenAI', elevenlabs: 'ElevenLabs' };
+const SERVICE = { higgsfield: 'Higgsfield', claude: 'Claude', openai: 'OpenAI', google: 'Google Gemini', elevenlabs: 'ElevenLabs' };
 /* Canone ElevenLabs del mese: 1 $ il primo mese, poi 6 $; si può correggere */
 const EL_START = '2026-12', elFee = m => set().elFees?.[m] ?? (m < EL_START ? 0 : m === EL_START ? 1 : 6);
 /* Higgsfield e Claude non fanno leggere il saldo: si parte da quello letto sul sito e si tolgono le spese fatte dopo */
@@ -384,7 +385,7 @@ function vCosts() {
     <details${l ? '' : ' open'}><summary>Aggiorna il saldo</summary><label for="bal-${k}">Saldo letto sul sito, in dollari</label><input id="bal-${k}" data-bal="${k}" inputmode="decimal" placeholder="5,00"><p class="small" style="margin:8px 0 0"><a href="${site}" target="_blank" rel="noopener">Apri la pagina del saldo</a></p></details></div>`; };
   return `${months.length > 1 ? `<label for="cmonth">Mese</label><select id="cmonth">${opt(months.map(x => [x, monthName(x)]), m)}</select>` : ''}
     <section><header><h2>Totale di ${monthName(m).toLowerCase()}</h2></header><div class="big">${tot.toFixed(2).replace('.', ',')} $</div><p class="small soft" style="margin-top:10px">Comprende immagini, video, testi di Claude e abbonamento ElevenLabs. IVA esclusa.</p></section>
-    <section><header><h2>Quanto ti resta</h2></header><div class="list">${card('higgsfield', 'https://open.higgsfield.ai/billing')}${card('claude', 'https://platform.claude.com/settings/billing')}
+    <section><header><h2>Quanto ti resta</h2></header><div class="list">${card('higgsfield', 'https://open.higgsfield.ai/billing')}${card('claude', 'https://platform.claude.com/settings/billing')}${S.keys.google ? card('google', 'https://aistudio.google.com/billing') : ''}
       <div class="note plan"><div><b>ElevenLabs${v?.tier ? ', ' + esc(v.tier[0].toUpperCase() + v.tier.slice(1)) : ''}</b><span>speso ${money(fee)}</span></div>${v ? `<div class="left ${v.limit - v.used < 1500 ? 'err' : ''}">${(v.limit - v.used).toLocaleString('it-IT', { useGrouping: 'always' })} crediti</div><small class="soft">rimasti su ${v.limit.toLocaleString('it-IT', { useGrouping: 'always' })}${v.reset ? `, si rinnovano il ${day(v.reset * 1000)}` : ''}${v.next != null ? `. Prossimo addebito ${v.next.toFixed(2).replace('.', ',')} ${v.currency === 'usd' ? '$' : esc(v.currency.toUpperCase())}` : ''}</small>` : '<div class="left">Da collegare</div><small class="soft">Per leggere i crediti rimasti attiva sulla chiave di ElevenLabs il permesso di lettura dell\'utente (User).</small>'}
       <details><summary>Correggi il canone del mese</summary><label for="elfee">Pagato in ${monthName(m).toLowerCase()}, in dollari</label><input id="elfee" data-fee="${m}" inputmode="decimal" value="${String(fee).replace('.', ',')}"></details></div></div>
       ${m === now ? `<p class="small soft">Tetto che ti sei dato per generazioni e testi: ${money(used)} su ${money(cap)}, restano ${money(Math.max(0, cap - used))}.</p>` : ''}</section>
@@ -395,7 +396,7 @@ async function loadCosts() { try { S.costs = await api('costs'); } catch (e) { S
 function vSettings() {
   const s = set(), cap = s.cap ?? 60, list = s.engines || [], ok = t => list.filter(e => e.type === t && e.ok).map(e => [e.id, `${e.name}${e.usd ? ` (${usd(t === 'video' ? e.usd / 5 : e.usd)}${t === 'video' ? ' al secondo' : ''})` : ''}`]);
   const sel = (f, label, t, tier) => { const cur = engine(t, tier), o = ok(t); if (t === 'image' && S.keys.openai) o.push(['openai', 'GPT Image, chiave OpenAI']); if (cur && !o.some(x => x[0] === cur)) o.push([cur, nameOf(cur) + ' (da verificare)']); return `<label for="${f}">${label}</label><select id="${f}" data-f="${f}">${opt(o, cur)}</select>`; };
-  const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'aiuto e revisione dei prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['openai', 'OpenAI', 'facoltativo, immagini a consumo (per il tuo abbonamento basta il pulsante Crea con ChatGPT)', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
+  const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'aiuto e revisione dei prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['google', 'Google Gemini', 'immagini con Nano Banana', 'GEMINI_API_KEY', 'https://aistudio.google.com/api-keys'], ['openai', 'OpenAI', 'facoltativo, immagini a consumo (per il tuo abbonamento basta il pulsante Crea con ChatGPT)', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
   view.innerHTML = `<h1>Conti</h1>
   <div id="costs">${vCosts()}</div>
   <section><header><h2>Tetto mensile</h2></header><p class="small soft">Prima di superarlo l'app ti avvisa. Vale per immagini, video e testi, non per l'abbonamento della voce.</p><label for="cap">Tetto in dollari</label><input id="cap" type="number" inputmode="decimal" min="0" max="5000" data-f="cap" data-num value="${esc(cap)}"></section>
@@ -459,6 +460,7 @@ async function speak(id) {
 }
 /* Preventivo, conferma e lancio: nulla parte senza questo passaggio */
 async function launch(list, kind, id, title, more) {
+  via = null;
   open(`<h2>${esc(title)}</h2><p style="margin-top:8px">Calcolo il costo…</p>`);
   const q = await api('quote', { job: list[0].job }), tot = q.usd * list.length, over = q.spent + tot > q.cap;
   const e = list[0].job;
@@ -472,7 +474,8 @@ async function launch(list, kind, id, title, more) {
   }
   route(); poll(); if (err) toast(err);
 }
-const jobBase = (type, tier) => { const m = engine(type, tier); return m === 'openai' ? { type, provider: 'openai' } : { type, provider: 'higgsfield', model: m }; };
+let via = null; // motore scelto dal pulsante appena premuto
+const jobBase = (type, tier) => { if (via && type === 'image') return { type, provider: via, model: 'gemini-nano-banana-3' }; const m = engine(type, tier); return m === 'openai' ? { type, provider: 'openai' } : { type, provider: 'higgsfield', model: m }; };
 function faceJob(c) {
   const free = c.mode === 'libero', text = (free ? c.prompt : guided(c.answers) || '')?.trim();
   if (!text || (!free && !c.answers?.genere)) { toast(free ? 'Scrivi prima il prompt.' : 'Scegli almeno la persona e, se vuoi, il resto.'); return null; }
@@ -643,6 +646,11 @@ const A = {
     if (cur.kind === 'content' && f === 'type' && c.type !== v) { const k = ['review', 'variant', 'final']; (c.byType ||= {})[c.type] = Object.fromEntries(k.map(x => [x, c[x] ?? null])); k.forEach(x => { c[x] = c.byType[v]?.[x] ?? null; }); }
     c[f] = v; save(cur.kind, cur.id); route(); },
   toFree() { const c = D('character', cur.id); c.prompt = guided(c.answers); c.mode = 'libero'; save('character', cur.id); route(); },
+  // lo stesso pulsante di Higgsfield, ma con Nano Banana di Google
+  async nano(a) {
+    if (!S.keys.google) return toast('Manca la chiave di Gemini: trovi i passaggi in Conti.');
+    const i = a.indexOf('|'); via = 'google'; try { await A[a.slice(0, i)](a.slice(i + 1)); } finally { via = null; }
+  },
   help: () => { about = 'prompt'; helpSheet(); },
   helpShot: () => { about = 'scatto'; helpSheet(); },
   helpVoice: () => { about = 'voce'; helpSheet(); },
@@ -732,7 +740,7 @@ const A = {
     open(`<h2>${esc(VIEWS.find(v => v[0] === k)[1])}</h2>${p ? `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">` : ''}${bad ? `<p class="err">${esc(bad)}</p>` : ''}
     ${p ? `<div class="row"><button data-act="okView" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli l\'approvazione' : 'Approva'}</button><button class="text danger" data-act="delShot" data-arg="${esc(p)}">Elimina</button></div>` : ''}
     ${all.length > 1 ? `<div class="film">${all.map(x => shot('showView', k + '|' + x, media(x), '', x === p ? 'In vista' : '', c.views?.[k] === x)).join('')}</div>` : ''}
-    <label for="fix">Cosa vuoi cambiare (facoltativo)</label><textarea id="fix" style="min-height:70px" placeholder="Capelli dietro le spalle, sguardo più rilassato">${esc(fix)}</textarea><div class="row" style="margin-top:10px"><button class="alt" data-act="redoView" data-arg="${k}">${p ? 'Rifai' : 'Crea'}</button><button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
+    <label for="fix">Cosa vuoi cambiare (facoltativo)</label><textarea id="fix" style="min-height:70px" placeholder="Capelli dietro le spalle, sguardo più rilassato">${esc(fix)}</textarea><div class="row" style="margin-top:10px"><button class="alt" data-act="redoView" data-arg="${k}">${p ? 'Rifai' : 'Crea'}</button>${nano('redoView', k)}<button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
   },
   showView(arg) { const [k, p] = arg.split('|'); A.view(k, p, $('#fix')?.value); },
   okView(arg) { const [k, p] = arg.split('|'), c = D('character', cur.id); (c.views ||= {})[k] === p ? delete c.views[k] : c.views[k] = p; save('character', cur.id); close(); route(); if (k === 'primo_piano' && c.views[k]) toast('Volto neutro approvato: ora puoi creare le altre.'); },
@@ -812,7 +820,7 @@ const A = {
       <div class="row">${c.opt?.[p] === o ? `<button class="alt" data-act="useOrig" data-arg="${esc(p)}">Usa l'originale</button>` : `<button class="go" data-act="useOpt" data-arg="${esc(p)}|${esc(o)}">Usa la ottimizzata</button>`}<button class="text danger" data-act="delOpt" data-arg="${esc(p)}|${esc(o)}">Elimina la ottimizzata</button></div>
       ${all.length > 1 ? `<div class="film">${all.map(x => shot('showOpt', p + '|' + x, media(x), '', x === o ? 'In vista' : '', c.opt?.[p] === x)).join('')}</div>` : ''}` : `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">${bad ? `<p class="err">${esc(bad)}</p>` : ''}`}
       <label for="fix">${o ? 'Rifalla: cosa correggere (facoltativo)' : 'Ottimizzala: indicazioni (facoltativo)'}</label><textarea id="fix" style="min-height:60px" placeholder="Il colore vero è più scuro, il logo deve restare a sinistra"></textarea>
-      <div class="row" style="margin-top:10px"><button class="alt" data-act="optOne" data-arg="${esc(p)}">${o ? 'Rifai' : 'Ottimizza'} con Higgsfield</button><button class="alt" data-act="gpt" data-arg="${optSlot(p)}">${o ? 'Rifai' : 'Ottimizza'} con ChatGPT</button></div>
+      <div class="row" style="margin-top:10px"><button class="alt" data-act="optOne" data-arg="${esc(p)}">${o ? 'Rifai' : 'Ottimizza'} con Higgsfield</button>${nano('optOne', p, true, o ? 'Rifai' : 'Ottimizza')}<button class="alt" data-act="gpt" data-arg="${optSlot(p)}">${o ? 'Rifai' : 'Ottimizza'} con ChatGPT</button></div>
       <label for="pslot">Cosa mostra</label><select id="pslot" data-photo="${esc(p)}">${opt([['', 'Da assegnare'], ...slotsOf(c).map(x => [x[0], x[1]])], k)}</select>
       <div class="row" style="margin-top:14px">${next ? `<button class="alt" data-act="compare" data-arg="${esc(next)}">Prossima da confrontare</button>` : ''}<button class="alt" data-act="close">Chiudi</button>${k ? `<button class="alt" data-act="swapPhoto" data-arg="${k}">Sostituisci l'originale</button>` : ''}<button class="text danger" data-act="delPhoto" data-arg="${esc(p)}">Elimina la foto</button></div>`);
   },
@@ -829,6 +837,7 @@ const A = {
     const l = optTodo(cur.id), n = l.length, m = S.models.find(x => x.id === engine('image')), one = (set().engines || []).find(e => e.id === engine('image'))?.usd;
     open(`<h2>${n === 1 ? 'Ottimizza la foto' : `Ottimizza ${n} foto`}</h2><p style="margin-top:8px">Il prodotto deve restare identico: alla fine confronti ogni foto con l'originale e scegli.</p><div class="list">
       <div class="note"><b>Con Higgsfield</b><p class="small" style="margin:4px 0 12px">${n === 1 ? 'Parte subito' : 'Tutte insieme, in circa un minuto'}${one ? `. Circa ${usd(one * n)}` : ''}${m ? `, con ${esc(m.name)}` : ''}.</p><button class="go" data-act="optAll" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>Ottimizza con Higgsfield</button></div>
+      <div class="note"><b>Con Nano Banana</b><p class="small" style="margin:4px 0 12px">${n === 1 ? 'Parte subito' : 'Tutte insieme'}. Circa ${usd(.058 * n)}, dal tuo credito Google.</p>${nano('optAll', '', true, 'Ottimizza')}</div>
       <div class="note"><b>Con ChatGPT</b><p class="small" style="margin:4px 0 12px">${n === 1 ? 'Compresa' : 'Una alla volta, comprese'} nel tuo abbonamento.</p><button class="alt" data-act="gpt" data-arg="${optSlot(l[0])}">${n === 1 ? 'Apri con ChatGPT' : 'Comincia dalla prima'}</button></div></div><button class="alt" data-act="close">Annulla</button>`);
   },
   async optAll() { const id = cur.id, c = D('item', id), l = await Promise.all(optTodo(id).map(async p => ({ slot: optSlot(p), job: await optJob(c, p) }))); return launch(l, 'item', id, l.length === 1 ? 'Ottimizza la foto' : `Ottimizza ${l.length} foto`); },
@@ -875,7 +884,7 @@ document.addEventListener('input', e => {
   if (f === 'voice.model') delete d.tryAudio;
   if (f === 'desc' && cur.kind === 'content') { // i pulsanti sotto si accendono mentre si scrive
     const ok = !!(d.character && d.items?.length && d.desc.trim());
-    for (const [n, on] of [['review', S.keys.claude], ['launch', S.keys.higgsfield || (S.keys.openai && d.type !== 'video')], ['gpt', true]]) { const x = view.querySelector(`[data-act="${n}"]`); if (x) { x.disabled = !(ok && on); x.closest('section').classList.toggle('off', !ok); } }
+    for (const [n, on] of [['review', S.keys.claude], ['launch', S.keys.higgsfield || (S.keys.openai && d.type !== 'video')], ['nano', true], ['gpt', true]]) { const x = view.querySelector(`[data-act="${n}"]`); if (x) { x.disabled = !(ok && on); x.closest('section').classList.toggle('off', !ok); } }
   }
   save(cur.kind, cur.id);
 });

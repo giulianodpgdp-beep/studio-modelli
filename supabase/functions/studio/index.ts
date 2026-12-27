@@ -1,12 +1,16 @@
 // Studio modelli: unico punto di accesso a dati, file e servizi esterni.
 // Le chiavi stanno nei "Secrets" di Supabase, mai nell'app.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { Buffer } from "node:buffer";
 
 const env = (k: string) => (Deno.env.get(k) || "").trim();
 const HF = env("HF_BASE") || "https://api.higgsfield.ai";
 const EL = env("EL_BASE") || "https://api.elevenlabs.io";
 const AN = env("AN_BASE") || "https://api.anthropic.com";
 const OA = env("OA_BASE") || "https://api.openai.com";
+const GG = env("GG_BASE") || "https://generativelanguage.googleapis.com";
+const NANO = "gemini-nano-banana-3";
+const ggKey = () => env("GEMINI_API_KEY") || env("GOOGLE_API_KEY");
 const BUCKET = "studio";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 
@@ -62,13 +66,13 @@ async function hf(path: string, init: RequestInit = {}) {
 }
 
 type Job = {
-  type: "image" | "video"; provider: "higgsfield" | "openai"; model: string; prompt: string; refs: string[];
+  type: "image" | "video"; provider: "higgsfield" | "openai" | "google"; model: string; prompt: string; refs: string[];
   aspect: string; duration?: number; resolution?: string; audio?: string | null; sound?: boolean;
 };
 function cleanJob(j: any): Job {
   if (!j || !["image", "video"].includes(j.type)) throw new Fail("bad", "Tipo di contenuto non valido.");
-  const provider = j.provider === "openai" ? "openai" : "higgsfield";
-  if (provider === "openai" && j.type === "video") throw new Fail("bad", "OpenAI è usato solo per le immagini.");
+  const provider = ["openai", "google"].includes(j.provider) ? j.provider : "higgsfield";
+  if (provider !== "higgsfield" && j.type === "video") throw new Fail("bad", "Questo motore è usato solo per le immagini.");
   if (provider === "higgsfield" && !PATH_OK.test(j.model || "")) throw new Fail("bad", "Modello non valido.");
   const prompt = String(j.prompt || "").trim();
   if (!prompt) throw new Fail("bad", "Scrivi il prompt.");
@@ -78,7 +82,7 @@ function cleanJob(j: any): Job {
   if (j.audio && !FILE_OK.test(j.audio)) throw new Fail("bad", "Audio non valido.");
   if (j.type === "video" && !refs.length) throw new Fail("bad", "Per il video serve almeno un'immagine del personaggio.");
   return {
-    type: j.type, provider, model: provider === "openai" ? "gpt-image-2.6-flare" : j.model, prompt, refs,
+    type: j.type, provider, model: provider === "openai" ? "gpt-image-2.6-flare" : provider === "google" ? NANO : j.model, prompt, refs,
     aspect: ["9:16", "3:4", "1:1", "4:3", "16:9"].includes(j.aspect) ? j.aspect : "3:4",
     duration: Math.min(30, Math.max(4, Math.round(+j.duration || 5))),
     resolution: j.type === "video" ? (["720p", "1080p"].includes(j.resolution) ? j.resolution : "720p") : "1k",
@@ -101,6 +105,8 @@ export function perSecond(text: string, res: string) {
 }
 async function price(j: Job): Promise<{ usd: number; exact: boolean; list?: boolean; error?: string }> {
   if (j.provider === "openai") return { usd: 0.065 + 0.008 * j.refs.length, exact: false };
+  // listino Google: 0,0504 $ a immagine 2K, più le foto di riferimento e il ragionamento (poco)
+  if (j.provider === "google") return { usd: 0.056 + 0.002 * j.refs.length, exact: false };
   const m = MODELS.find((x) => x.id === j.model);
   const guess = (m?.fallback ?? (j.type === "video" ? 0.3 : 0.08)) * (j.type === "video" ? j.duration! * (j.resolution === "1080p" ? 2.5 : 1) : 1);
   const body = hfBody(j, j.refs.map((_, i) => `https://example.com/input-${i + 1}.jpg`), j.audio ? "https://example.com/voice.wav" : undefined);
@@ -181,11 +187,39 @@ async function runOpenAI(id: string, j: Job, kind: string, tid: string) {
   }
 }
 
+// Nano Banana 3, direttamente da Google: risponde con l'immagine nella stessa richiesta
+async function runGoogle(id: string, j: Job, kind: string, tid: string) {
+  try {
+    const pics = await Promise.all(j.refs.map(async (p) => ({ type: "image", mime_type: mimeOf(p), data: Buffer.from(await (await getFile(p)).arrayBuffer()).toString("base64") })));
+    const r = await fetch(GG + "/v1beta/interactions", {
+      method: "POST", signal: AbortSignal.timeout(140e3), headers: { "x-goog-api-key": ggKey(), "Content-Type": "application/json" },
+      body: JSON.stringify({ model: j.model, store: false, input: [{ type: "text", text: j.prompt }, ...pics], response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: j.aspect, image_size: "2K" } }),
+    });
+    const b: any = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const m = String(b?.error?.message || r.status);
+      throw new Error(r.status === 401 || r.status === 403 || /api key/i.test(m) ? "Google non accetta la chiave: controlla GEMINI_API_KEY e che il progetto abbia la fatturazione attiva. " + m : r.status === 429 ? "Google ha rifiutato per limite o credito esaurito. " + m : "Google: " + m);
+    }
+    const parts = (b.steps || []).filter((x: any) => x?.type === "model_output").flatMap((x: any) => Array.isArray(x.content) ? x.content : []);
+    const img = parts.filter((x: any) => x?.type === "image" && x.data).pop() || (b.output_image?.data ? b.output_image : null);
+    if (!img) throw new Error("Nano Banana non ha creato l'immagine: " + (parts.map((x: any) => x?.text).filter(Boolean).join(" ").slice(0, 300) || "di solito è il filtro contenuti. Cambia il prompt o le foto."));
+    const type = img.mime_type || "image/jpeg", ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg", path = `${kind}/${tid}/${id}-1.${ext}`;
+    await put(path, new Uint8Array(Buffer.from(img.data, "base64")), mimeOf(path));
+    const u = b.usage || {}, usd = 0.0504 + (Number(u.total_input_tokens) || 1120 * j.refs.length) * 1.5e-6 + (Number(u.total_thought_tokens) || 0) * 7.5e-6;
+    await setJob(id, { status: "done", results: [path], cost_usd: +usd.toFixed(4), finished_at: new Date().toISOString() });
+  } catch (e) {
+    const slow = (e as Error).name === "TimeoutError";
+    await setJob(id, { status: "failed", error: (slow ? "Google ci ha messo troppo: riprova." : String((e as Error).message)).slice(0, 500), finished_at: new Date().toISOString() });
+  }
+}
+
 async function run(b: any) {
   const j = cleanJob(b.job);
   const { id, target_kind: kind, target_id: tid } = b;
   if (!UUID.test(id || "") || !["character", "content", "scene", "item"].includes(kind) || !/^[a-z0-9-]{1,40}$/.test(tid || "")) throw new Fail("bad", "Richiesta non valida.");
-  if (j.provider === "openai") need("OpenAI", "OPENAI_API_KEY"); else needHF();
+  if (j.provider === "openai") need("OpenAI", "OPENAI_API_KEY");
+  else if (j.provider === "google") { if (!ggKey()) throw new Fail("missing_key", "Manca la chiave di Gemini. Aggiungila nei Secrets di Supabase con il nome GEMINI_API_KEY.", 409); }
+  else needHF();
   const old = await db.from("studio_jobs").select().eq("id", id).maybeSingle();
   if (old.data) return old.data;
   const [p, spent, s] = await Promise.all([price(j), monthSpend(), settings()]);
@@ -198,9 +232,9 @@ async function run(b: any) {
     cost_usd: p.usd, cost_exact: p.exact,
   }).select().single();
   if (ins.error) throw new Fail("db", ins.error.message, 500);
-  if (j.provider === "openai") {
-    const job = await setJob(id, { status: "running" });
-    (globalThis as any).EdgeRuntime?.waitUntil ? (globalThis as any).EdgeRuntime.waitUntil(runOpenAI(id, j, kind, tid)) : runOpenAI(id, j, kind, tid);
+  if (j.provider !== "higgsfield") {
+    const job = await setJob(id, { status: "running" }), work = (j.provider === "google" ? runGoogle : runOpenAI)(id, j, kind, tid);
+    (globalThis as any).EdgeRuntime?.waitUntil?.(work);
     return job;
   }
   try {
@@ -215,7 +249,7 @@ async function run(b: any) {
 }
 
 async function pollOne(job: any) {
-  if (job.provider === "openai" || !job.request_id) {
+  if (job.provider !== "higgsfield" || !job.request_id) {
     if (Date.now() - Date.parse(job.created_at) > 6 * 60e3) return setJob(job.id, { status: "failed", error: "Tempo scaduto: riprova.", finished_at: new Date().toISOString() });
     return job;
   }
@@ -421,7 +455,7 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     if (d.error || j.error) throw new Fail("db", (d.error || j.error)!.message, 500);
     return {
       docs: d.data, jobs: j.data, spent,
-      keys: { higgsfield: !!hfKey(), elevenlabs: !!env("ELEVENLABS_API_KEY"), claude: !!env("ANTHROPIC_API_KEY"), openai: !!env("OPENAI_API_KEY") },
+      keys: { higgsfield: !!hfKey(), elevenlabs: !!env("ELEVENLABS_API_KEY"), claude: !!env("ANTHROPIC_API_KEY"), openai: !!env("OPENAI_API_KEY"), google: !!ggKey() },
       models: MODELS.map(({ id, name, type, tier, sure }) => ({ id, name, type, tier, sure: !!sure })),
     };
   },
