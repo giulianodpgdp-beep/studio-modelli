@@ -315,8 +315,8 @@ function faceJob(c) {
 }
 const viewJob = (c, k, extra) => ({ slot: k, job: { ...jobBase('image'), refs: [...new Set([c.face, c.views?.primo_piano, k === 'retro' || k === 'basso' ? c.views?.fronte : null].filter(Boolean))], aspect: k === 'primo_piano' ? '3:4' : '9:16', prompt: `La stessa identica persona delle immagini di riferimento: stesso viso, stessi capelli, stessa corporatura, stessa carnagione. Nuova inquadratura: ${VIEWS.find(v => v[0] === k)[2]}. ${LOOK}${extra ? ' ' + extra : ''}` } });
 
-function contentJob(c) {
-  const ch = D('character', c.character), who = charRefs(ch).slice(0, 4), its = c.items.map(i => D('item', i)).filter(Boolean), video = c.type === 'video';
+function contentJob(c, faces = 4) {
+  const ch = D('character', c.character), who = charRefs(ch).slice(0, faces), its = c.items.map(i => D('item', i)).filter(Boolean), video = c.type === 'video';
   const refs = [...who], lines = [`Reference images 1${who.length > 1 ? '-' + who.length : ''}: the same adult person. Keep face, hair, skin and body identical.`];
   its.forEach(it => { const ph = it.photos.slice(0, Math.max(1, Math.floor((10 - who.length) / its.length))).slice(0, 10 - refs.length); if (!ph.length) return; const a = refs.length + 1; refs.push(...ph); lines.push(`Reference images ${a}${ph.length > 1 ? '-' + refs.length : ''}: product "${it.name || it.cat || 'item'}" (${it.cat || 'item'}). Reproduce it exactly: cut, color, fabric, seams, logo.${it.note ? ' Details: ' + it.note + '.' : ''}`); });
   let p = lines.join('\n') + '\n\n' + (c.final || c.desc).trim() + '\n\nPhotorealistic, natural skin texture, real fabric behaviour, natural light.';
@@ -353,6 +353,18 @@ function helpContext(kind, c) {
 /* ---------- immagini con l'abbonamento ChatGPT: si aprono là e si riportano qui ---------- */
 let G = null;
 const phone = matchMedia('(pointer:coarse)').matches;
+/* Le foto di riferimento in un'immagine sola, a riquadri numerati: così basta incollarla una volta */
+async function refSheet(paths) {
+  const im = await Promise.all(paths.map(async p => createImageBitmap(await (await fetch(S.urls[p])).blob()))), n = im.length, cv = document.createElement('canvas'), x = cv.getContext('2d');
+  if (n === 1) { cv.width = im[0].width; cv.height = im[0].height; x.drawImage(im[0], 0, 0); return cv; }
+  const cols = n < 4 ? n : Math.ceil(n / 2), h = n < 4 ? 1280 : 1000, gap = 16, rows = []; for (let i = 0; i < n; i += cols) rows.push(im.slice(i, i + cols));
+  const w = i => Math.round(i.width * h / i.height), wide = l => l.reduce((t, i) => t + w(i) + gap, gap);
+  cv.width = Math.max(...rows.map(wide)); cv.height = rows.length * (h + gap) + gap; x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+  let k = 0; rows.forEach((l, r) => { let px = gap; const py = gap + r * (h + gap); l.forEach(i => { x.drawImage(i, px, py, w(i), h); x.fillStyle = '#fff'; x.fillRect(px, py, 58, 58); x.fillStyle = '#111'; x.font = '600 40px Arial'; x.textAlign = 'center'; x.fillText(++k, px + 29, py + 43); px += w(i) + gap; }); });
+  return cv;
+}
+async function imgPrint(b) { const i = await createImageBitmap(b), c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0, 16, 16); return [i.width / i.height, x.getImageData(0, 0, 16, 16).data]; }
+const samePic = (a, b) => Math.abs(a[0] - b[0]) < .02 && a[1].reduce((t, v, i) => t + Math.abs(v - b[1][i]), 0) / a[1].length < 2;
 async function importImages(files) {
   const g = G; if (!g || g.busy) return;
   const list = [...files].filter(f => !f.type || f.type.startsWith('image/')).slice(0, 6); if (!list.length) return toast('Non ho trovato un\'immagine da incollare.');
@@ -402,34 +414,51 @@ const A = {
   async gpt(slot) {
     const { kind, id } = cur, c = D(kind, id), extra = $('#fix')?.value.trim();
     if (kind === 'character' && slot !== 'proposta' && !c.face) return toast('Scegli prima il volto.');
-    const job = kind === 'content' ? contentJob(c).job : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
-    const refs = job.refs, prompt = `Crea un'immagine in formato ${job.aspect}${refs.length ? `, usando le ${refs.length === 1 ? 'foto allegata' : refs.length + ' foto allegate, nell\'ordine in cui le ricevi'} come riferimento` : ''}.\n\n${job.prompt}`.replace('usando le foto allegata', 'usando la foto allegata');
-    const g = G = { slot, kind, id, prompt, refs, files: null };
-    const n = refs.length, step = (k, t, b) => `<div class="note"><b>${k}. ${t}</b><div class="row" style="margin-top:10px">${b}</div></div>`; let k = 0;
-    open(`<h2>Crea con ChatGPT</h2>${kind === 'character' && slot !== 'proposta' ? `<p style="margin-top:8px"><b>Angolazione: ${VIEWS.find(v => v[0] === slot)[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
-      ${n ? step(++k, n === 1 ? 'Prendi la foto di riferimento' : `Prendi le ${n} foto di riferimento`, `<button class="alt" data-act="gptRefs">${phone ? 'Condividi con ChatGPT' : n === 1 ? 'Scarica la foto' : 'Scarica le foto'}</button><button class="alt" data-act="gptSave" ${phone ? '' : 'hidden'}>Scaricale</button>`) : ''}
-      ${step(++k, n ? 'Allega le foto, incolla il prompt e invia' : 'Invia il prompt', `<a class="button go" data-act="gptOpen" target="_blank" rel="noopener" href="${esc('https://chatgpt.com/?hints=picture_v2' + (n ? '' : '&q=' + encodeURIComponent(prompt)))}">Apri ChatGPT</a><button class="alt" data-act="gptCopy">Copia il prompt</button>`)}
-      ${step(++k, 'Riporta qui l\'immagine', '<button data-act="gptPick">Scegli il file</button><button class="alt" data-act="gptPaste">Incolla</button>')}</div>
+    const job = kind === 'content' ? contentJob(c, 2).job : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
+    const refs = job.refs, n = refs.length, what = VIEWS.find(v => v[0] === slot);
+    const prompt = !n ? `Crea un'immagine in formato ${job.aspect}.\n\n${job.prompt}` : [
+      `Ti allego una foto${n > 1 ? ` con ${n} riquadri numerati` : ''}. Se in questo messaggio non vedi nessuna foto allegata, non creare niente e chiedimela.`,
+      `Crea un'immagine in formato ${job.aspect} partendo dalla foto: la persona deve restare esattamente la stessa. Tieni identici forma del viso, occhi, naso, bocca, sopracciglia, nei, attaccatura e volume dei capelli, età, corporatura e carnagione. Non abbellirla, non ringiovanirla e non reinterpretarla.`,
+      n > 1 ? 'I riquadri servono solo da riferimento: il risultato è una sola foto, senza riquadri e senza numeri.' : '',
+      what ? `Cambia solo l'inquadratura: ${what[2]}. ${LOOK}${extra ? ' ' + extra : ''}` : job.prompt].filter(Boolean).join('\n\n');
+    const g = G = { slot, kind, id, prompt, refs, url: 'https://chatgpt.com/?' + (n ? '' : 'hints=picture_v2&') + 'q=' + encodeURIComponent(prompt) };
+    const step = (k, t, b) => `<div class="note"><b>${k}. ${t}</b>${b}</div>`, row = b => `<div class="row" style="margin-top:10px">${b}</div>`, copy = '<button class="alt" data-act="gptCopy">Copia il prompt</button>';
+    open(`<h2>Crea con ChatGPT</h2>${what ? `<p style="margin-top:8px"><b>Angolazione: ${what[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
+      ${!n ? step(1, 'Invia il prompt', row(`<button class="go" data-act="gptOpen">Apri ChatGPT</button>${copy}`))
+        : step(1, 'Porta la foto in ChatGPT', `<div class="carry"><span id="gprev"></span><p>${phone ? 'Scegli ChatGPT dall\'elenco. Prima di inviare controlla che la foto ci sia; se manca il testo, incollalo: è già copiato.' : 'La foto viene copiata e il prompt è già scritto. In ChatGPT clicca nella casella, premi <b>Ctrl+V</b>, aspetta di vedere la foto e poi invia. Se il testo è partito da solo, ChatGPT ti chiede la foto: incollala nella risposta.'}</p></div><p class="small"><b>Senza la foto ChatGPT inventa un\'altra persona.</b></p>${row(`${phone ? '<button class="go" data-act="gptShare">Condividi con ChatGPT</button>' : '<button class="go" data-act="gptOpen">Copia la foto e apri ChatGPT</button>'}<button class="alt" data-act="gptSave">Scarica la foto</button>${copy}`)}`)}
+      ${step(2, 'Riporta qui l\'immagine', row('<button data-act="gptPick">Scegli il file</button><button class="alt" data-act="gptPaste">Incolla</button>'))}</div>
       <input type="file" id="gfile" accept="image/*" multiple hidden><details><summary>Prompt per ChatGPT</summary><p class="small" style="white-space:pre-wrap">${esc(prompt)}</p></details><button class="alt" data-act="close">Chiudi</button>`);
-    // le foto si preparano subito: la condivisione del telefono parte solo se sono già pronte
-    if (n) { await loadUrls(refs); g.files = await Promise.all(refs.map(async (p, i) => { const b = await (await fetch(S.urls[p])).blob(), e = p.split('.').pop(); return new File([b], `riferimento-${i + 1}.${e}`, { type: e === 'jpg' ? 'image/jpeg' : 'image/' + e }); })); }
-  },
-  async gptRefs() {
-    if (!G.files) return toast('Preparo le foto: riprova tra un secondo.');
-    if (phone && navigator.canShare?.({ files: G.files })) {
-      navigator.clipboard?.writeText(G.prompt).catch(() => {});
-      try { await navigator.share({ files: G.files, text: G.prompt }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    // la foto si prepara subito: copia e condivisione partono solo se è già pronta
+    if (n) {
+      await loadUrls(refs); const cv = await refSheet(refs);
+      [g.png, g.jpg] = await Promise.all(['image/png', 'image/jpeg'].map(t => new Promise(ok => cv.toBlob(ok, t, .93))));
+      g.print = await imgPrint(g.png); if (G === g && $('#gprev')) $('#gprev').innerHTML = `<img src="${cv.toDataURL('image/jpeg', .6)}" alt="Foto di riferimento">`;
     }
-    A.gptSave();
   },
-  gptSave() { if (!G.files) return toast('Preparo le foto: riprova tra un secondo.'); G.files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }, i * 350)); toast('Foto scaricate: allegale in ChatGPT nell\'ordine del numero.'); },
+  async gptShare() {
+    if (!G.jpg) return toast('Preparo la foto: riprova tra un secondo.');
+    const files = [new File([G.jpg], 'riferimento.jpg', { type: 'image/jpeg' })];
+    if (!navigator.canShare?.({ files })) return A.gptOpen();
+    navigator.clipboard?.writeText(G.prompt).catch(() => {});
+    try { await navigator.share({ files, text: G.prompt }); } catch (e) { if (e.name !== 'AbortError') { A.gptSave(); await A.gptOpen(); } }
+  },
+  gptSave() { if (!G.jpg) return toast('Preparo la foto: riprova tra un secondo.'); const a = document.createElement('a'); a.href = URL.createObjectURL(G.jpg); a.download = 'riferimento.jpg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
   gptCopy() { navigator.clipboard.writeText(G.prompt).then(() => toast('Prompt copiato.'), () => toast('Copia non riuscita: apri "Prompt per ChatGPT" e copialo da lì.')); },
-  // senza foto il prompt arriva già scritto; con le foto si incolla, così non parte prima che siano allegate
-  gptOpen() { navigator.clipboard?.writeText(G.prompt).catch(() => {}); toast(G.refs.length ? 'Prompt copiato: incollalo in ChatGPT.' : 'Se non trovi il prompt già scritto, incollalo: è copiato.'); },
+  // prima si copia, poi si apre: aprendo subito l'altra scheda il browser blocca la copia
+  async gptOpen() {
+    let ok = true;
+    if (G.refs.length) {
+      if (!G.png) return toast('Preparo la foto: riprova tra un secondo.');
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': G.png })]); } catch { ok = false; A.gptSave(); }
+    } else await navigator.clipboard?.writeText(G.prompt).catch(() => {});
+    const a = document.createElement('a'); a.href = G.url; a.target = '_blank'; a.rel = 'noopener'; a.click();
+    toast(!G.refs.length ? 'Se non trovi il prompt già scritto, incollalo: è copiato.' : ok ? 'Foto copiata: incollala in ChatGPT con Ctrl+V.' : 'Non sono riuscito a copiare la foto: l\'ho scaricata, allegala in ChatGPT.');
+  },
   gptPick: () => $('#gfile').click(),
   async gptPaste() {
     let l; try { l = await navigator.clipboard.read(); } catch { return toast('Il browser non mi lascia leggere gli appunti: scegli il file.'); }
     const out = []; for (const i of l) { const t = i.types.find(x => x.startsWith('image/')); if (t) out.push(await i.getType(t)); }
+    if (out[0] && G.print && samePic(G.print, await imgPrint(out[0]))) return toast('Negli appunti c\'è ancora la foto di riferimento: copia prima l\'immagine creata da ChatGPT.');
     await importImages(out);
   },
   async proposals() {
