@@ -263,21 +263,40 @@ function vItem(id) {
 function vScenes() {
   const all = Object.values(S.docs.scene).sort((a, b) => b.created_at.localeCompare(a.created_at));
   view.innerHTML = `<h1>Studio</h1><p class="soft">I tuoi scenari fissi: li scegli quando crei una foto o un video, così lo sfondo resta sempre lo stesso.</p>
-  <div class="film">${shot('newScene', '', '<span class="fill">Crea uno scenario</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#scenario-' + d.id, d.data.image ? media(d.data.image) : '<span class="fill">Da creare</span>', d.data.name || 'Senza nome', d.data.image ? 'Pronto' : 'In costruzione')).join('')}</div>`;
+  <div class="film">${shot('newScene', '', '<span class="fill">Crea uno scenario</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#scenario-' + d.id, d.data.image ? media(d.data.image) : '<span class="fill">Da creare</span>', d.data.name || 'Senza nome', d.data.ok ? 'Pronto' : 'In costruzione', d.data.ok)).join('')}</div>`;
+}
+/* Prospettive dello stesso posto: [chiave, nome, cosa inquadrare, inquadratura per il motore, ruolo nel prompt, parole che la richiamano] */
+const SIDES = [
+  ['sinistra', 'Da sinistra', 'Spostati a sinistra e inquadra il centro e la parete di destra.', 'ripresa dal lato sinistro della stanza verso la parete di destra', 'the same place seen from the left side', /sinistra|\bleft/],
+  ['destra', 'Da destra', 'Spostati a destra e inquadra il centro e la parete di sinistra.', 'ripresa dal lato destro della stanza verso la parete di sinistra', 'the same place seen from the right side', /destra|\bright/],
+  ['opposta', 'Lato opposto', 'Mettiti in fondo e inquadra il punto da cui di solito si riprende.', 'ripresa dal fondo della stanza verso il punto da cui è stata scattata la foto di riferimento', 'the opposite side, what is behind the camera', /di spalle|dietro|si (gira|volta)|giravolta|entra|esce|\bturn|behind|walks? (in|out)/],
+  ['vicino', 'Più da vicino', 'Avvicinati al punto dove starà il personaggio: sedia, specchio, parete.', 'ripresa ravvicinata della zona centrale con gli arredi principali e la parete dietro', 'closer view of the main spot: furniture and wall', /sedia|specchio|divano|tavol|sied|seduta|primo piano|vicino|chair|mirror|sit|close/]];
+const sidePath = (c, k) => c.views?.[k] || null;
+/* La foto principale va sempre; le altre in base alla scena e allo spazio rimasto */
+function placeRefs(p, c, n) {
+  const t = [c.desc, c.final].join(' ').toLowerCase(), l = SIDES.filter(x => sidePath(p, x[0])).sort((a, b) => b[5].test(t) - a[5].test(t));
+  return [{ path: p.image, role: 'main view of the location' }, ...l.map(x => ({ path: sidePath(p, x[0]), role: x[4] }))].slice(0, Math.max(1, n));
 }
 function vScene(id) {
   const c = D('scene', id); if (!c) return go('#studio');
-  const prop = jobsOf('scene', id, 'proposta'), wide = c.aspect === '16:9';
-  view.innerHTML = `<a href="#studio" class="back">Tutti gli scenari</a><h1>${esc(c.name || 'Nuovo scenario')}</h1><p class="soft">${c.image ? 'Pronto da usare.' : 'Descrivilo oppure carica la foto di un posto vero.'}</p>
-  <label for="sname">Nome</label><input id="sname" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="Studio chiaro">
-  <section><header><h2>Descrivilo</h2></header><label for="sdesc">Com'è fatto</label><textarea id="sdesc" data-f="desc" placeholder="Studio con parete color sabbia, pavimento in cemento chiaro, una sedia di legno a sinistra, luce morbida da una grande finestra">${esc(c.desc)}</textarea>${helpRow(c)}
+  const prop = jobsOf('scene', id, 'proposta'), wide = c.aspect === '16:9', extra = c.extra || [], done = SIDES.filter(x => sidePath(c, x[0])).length;
+  view.innerHTML = `<a href="#studio" class="back">Tutti gli scenari</a><h1>${esc(c.name || 'Nuovo scenario')}</h1><p class="soft">${c.ok ? 'Pronto da usare.' : 'Ogni modifica si salva da sola.'}</p>
+  <div class="steps">${[['c-desc', 'Descrizione', c.desc || c.image], ['c-main', 'Foto principale', c.image], ['c-side', 'Prospettive', done], ['c-name', 'Nome', c.ok]].map(([a, t, ok]) => `<a href="#" data-act="jump" data-arg="${a}" class="${ok ? 'ok' : ''}">${t}</a>`).join('')}</div>
+  <section id="c-desc"><header><h2>Descrivilo</h2></header><label for="sdesc">Com'è fatto</label><textarea id="sdesc" data-f="desc" placeholder="Studio con parete color sabbia, pavimento in cemento chiaro, una sedia di legno a sinistra, luce morbida da una grande finestra">${esc(c.desc)}</textarea>${helpRow(c)}
     <label>Formato</label>${seg('aspect', [['9:16', 'Verticale'], ['16:9', 'Orizzontale']], c.aspect || '9:16')}</section>
-  <section><header><h2>Scegli lo sfondo</h2></header><p class="soft small">Cerchia quello giusto: sarà il riferimento per tutti i contenuti ambientati qui.</p>
-    <div class="film ${wide ? 'wideph' : ''}">${prop.map(j => jobShot(j, c.image, 'sceneImg')).join('') || '<div class="shot"><span class="ph"><span class="fill">Qui arrivano le proposte</span></span></div>'}</div>
-    <div class="row"><button class="go" data-act="sceneProposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button><button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button><button class="alt" data-act="ownScene">Carica una foto</button></div>
-    <input type="file" id="gfile" accept="image/*" hidden></section>
-  <div class="row"><button data-act="useScene" ${c.image ? '' : 'disabled'}>Usa in un contenuto</button><button class="text danger" data-act="delete" data-arg="scene">Elimina</button></div>`;
+  <section id="c-main"><header><h2>Foto principale</h2></header><p class="soft small">È la vista di fronte. Falla creare, oppure allega la foto di un posto vero, poi cerchia quella giusta.</p>
+    <div class="film ${wide ? 'wideph' : ''}">${prop.map(j => jobShot(j, c.image, 'sceneImg')).join('') || '<div class="shot"><span class="ph"><span class="fill">Qui arrivano le foto</span></span></div>'}</div>
+    <div class="row"><button class="go" data-act="sceneProposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button><button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button><button class="alt" data-act="ownScene" data-arg="proposta">Allega una foto</button></div></section>
+  <section id="c-side" class="${c.image ? '' : 'off'}"><header><h2>Altre prospettive</h2><span class="soft small">${done} di ${SIDES.length}</span></header>
+    <p class="soft small">Servono quando la camera si muove o il personaggio si gira. Allega le foto dello stesso posto con la stessa luce, oppure falle creare partendo dalla principale.</p>
+    <div class="list">${SIDES.map(([k, t, how]) => { const p = sidePath(c, k), l = jobsOf('scene', id, k)[0]; return `<button class="pick" data-act="side" data-arg="${k}" ${c.image ? '' : 'disabled'}>${p ? `<img src="${esc(S.urls[p] || '')}" alt="">` : '<i class="plus" aria-hidden="true"></i>'}<span><b>${t}</b>${p ? 'Scelta. Tocca per vederla o cambiarla.' : l && running(l) ? 'Sviluppo in corso…' : l?.results.length ? 'Da approvare: tocca per vederla.' : how}</span></button>`; }).join('')}</div>
+    ${extra.length ? `<h3>Da assegnare</h3><p class="soft small">Tocca ogni foto e di' da dove è scattata.</p><div class="film ${wide ? 'wideph' : ''}">${extra.map(p => shot('extraPhoto', p, media(p))).join('')}</div>` : ''}
+    <button class="alt" data-act="ownScene" data-arg="foto" ${c.image ? '' : 'disabled'}>Allega più foto insieme</button></section>
+  <input type="file" id="gfile" accept="image/*" multiple hidden>
+  <section id="c-name"><header><h2>Salva con un nome</h2></header><label for="sname">Nome dello scenario</label><input id="sname" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="Atelier chiaro">
+    <div class="row" style="margin-top:14px"><button data-act="confirmScene">${c.ok ? 'Riapri la costruzione' : 'Conferma scenario'}</button><button class="alt" data-act="useScene" ${c.image ? '' : 'disabled'}>Usa in un contenuto</button><button class="text danger" data-act="delete" data-arg="scene">Elimina</button></div></section>`;
 }
+const sideJob = (c, k, extra) => ({ ...jobBase('image'), refs: [c.image], aspect: c.aspect || '9:16', prompt: `Lo stesso identico ambiente della foto di riferimento: stesse pareti, pavimento, arredi, materiali, colori e stessa luce. Cambia solo il punto di ripresa: ${SIDES.find(x => x[0] === k)[3]}. Ambiente vuoto: nessuna persona, nessun capo d'abbigliamento, nessuna scritta. Fotografia realistica ad altezza degli occhi, proporzioni della stanza coerenti con il riferimento.${extra ? ' ' + extra : ''}` });
 const sceneJob = c => { const t = (c.desc || '').trim(); if (!t) { toast('Descrivi prima lo scenario.'); return null; } return { ...jobBase('image'), refs: [], aspect: c.aspect || '9:16', prompt: `${t} Ambiente vuoto: nessuna persona, nessun manichino, nessun capo d'abbigliamento, nessuna scritta o logo. Fotografia realistica d'interni o di luogo, ripresa ad altezza degli occhi, inquadratura ampia con il pavimento visibile e spazio libero al centro per una persona in piedi a figura intera. Materiali veri, luce credibile.` }; };
 
 /* ---------- crea ---------- */
@@ -292,7 +311,7 @@ function vContent(id) {
   view.innerHTML = `<a href="#crea" class="back">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
   <section><header><h2>Chi</h2></header><div class="list">${chars.map(d => `<button class="pick" data-act="pickChar" data-arg="${d.id}" aria-pressed="${c.character === d.id}"><img src="${esc(S.urls[d.data.face])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}${d.data.voice ? ', con voce' : ''}</span></button>`).join('') || '<p>Serve prima un personaggio con un volto scelto.</p><a class="button alt" href="#personaggi">Vai ai personaggi</a>'}</div></section>
   <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[itMain(d.data)])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${itMissing(d.data).length ? 'Mancano: ' + itMissing(d.data).map(x => x[1].toLowerCase()).join(', ') : esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
-  <section><header><h2>Dove</h2></header><div class="list"><button class="pick" data-act="pickScene" data-arg="" aria-pressed="${!sc}"><span><b>Sfondo creato dall'AI</b>Ogni volta diverso, segue la tua descrizione della scena</span></button>${Object.values(S.docs.scene).filter(d => d.data.image).map(d => `<button class="pick" data-act="pickScene" data-arg="${d.id}" aria-pressed="${c.scene === d.id}"><img src="${esc(S.urls[d.data.image])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>Sempre lo stesso sfondo</span></button>`).join('')}</div><button class="alt" data-act="newScene">Crea uno scenario</button></section>
+  <section><header><h2>Dove</h2></header><div class="list"><button class="pick" data-act="pickScene" data-arg="" aria-pressed="${!sc}"><span><b>Sfondo creato dall'AI</b>Ogni volta diverso, segue la tua descrizione della scena</span></button>${Object.values(S.docs.scene).filter(d => d.data.image).map(d => `<button class="pick" data-act="pickScene" data-arg="${d.id}" aria-pressed="${c.scene === d.id}"><img src="${esc(S.urls[d.data.image])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}, sempre lo stesso sfondo</span></button>`).join('')}</div><button class="alt" data-act="newScene">Crea uno scenario</button></section>
   <section><header><h2>Che contenuto</h2></header>
     ${seg('type', [['image', 'Foto'], ['video', 'Video']], c.type)}
     <div class="two"><div><label for="asp">Formato</label><select id="asp" data-f="aspect">${opt([['9:16', 'Verticale (Reel)'], ['3:4', 'Ritratto'], ['1:1', 'Quadrato'], ['16:9', 'Orizzontale']], c.aspect)}</select></div>
@@ -402,14 +421,14 @@ function viewJob(c, k, extra) {
 
 function contentJob(c, faces = 4) {
   const ch = D('character', c.character), keys = refKeys(c, ch, faces), who = keys.map(k => refPath(ch, k)), its = c.items.map(i => D('item', i)).filter(Boolean), video = c.type === 'video';
-  const place = c.scene && D('scene', c.scene)?.image, max = place ? 9 : 10;
+  const pl = c.scene && D('scene', c.scene), place = pl?.image ? placeRefs(pl, c, faces < 4 ? 1 : Math.min(3, 6 - who.length)) : [], max = 10 - place.length;
   const refs = [...who], lines = [`Reference images 1${who.length > 1 ? '-' + who.length : ''}: the same adult person. ${keys.map((k, i) => `Image ${i + 1}: ${VIEWS.find(v => v[0] === k)[4]}.`).join(' ')} Keep face, hair, skin and body identical to these images; do not blend their expressions.`];
   its.forEach(it => {
     const ph = itSend(it, c, Math.min(4, Math.max(1, Math.floor((max - who.length) / its.length)), max - refs.length)); if (!ph.length) return;
     const a = refs.length + 1; refs.push(...ph.map(x => x.path));
     lines.push(`Reference image${ph.length > 1 ? 's' : ''} ${a}${ph.length > 1 ? '-' + refs.length : ''}: photos of the real product for sale, "${it.name || it.cat || 'item'}"${it.cat ? ` (${it.cat})` : ''}. ${ph.map((x, i) => x.slot ? `Image ${a + i}: ${x.slot[4]}.` : '').filter(Boolean).join(' ')} The person ${it.cat === 'Borsa' ? 'carries' : 'wears'} exactly this product and it must stay clearly visible. Reproduce it identically: cut, length, color, fabric, seams, closures, logo position. Do not redesign, simplify or add anything.${it.fit ? ' Fit: ' + it.fit + '.' : ''}${it.note ? ' Details: ' + it.note + '.' : ''}`);
   });
-  if (place) { refs.push(place); lines.push(`Reference image ${refs.length}: the location. The scene takes place exactly here: same walls, floor, furniture, colors and light direction. Use it only for the place, and light the person coherently with it.`); }
+  if (place.length) { const a = refs.length + 1; refs.push(...place.map(x => x.path)); lines.push(`Reference image${place.length > 1 ? 's' : ''} ${a}${place.length > 1 ? '-' + refs.length : ''}: the location${place.length > 1 ? ', the same place from different sides. ' + place.map((x, i) => `Image ${a + i}: ${x.role}.`).join(' ') : '.'} The scene takes place exactly here: same walls, floor, furniture, colors and light direction. Use it only for the place, and light the person coherently with it.`); }
   let p = lines.join('\n') + '\n\n' + (c.final || c.desc).trim() + '\n\nPhotorealistic, natural skin texture, real fabric behaviour, natural light.';
   if (video) p += c.audio ? ' The person speaks to camera using exactly the voice and words of the reference audio, in Italian, with accurate lip sync.' : ' Nobody speaks.';
   return { refs, job: { ...jobBase(c.type, (c.tier || 'bozza') === 'bozza' ? 'bozza' : 'finale'), prompt: p, refs, aspect: c.aspect, duration: c.duration || 5, resolution: c.tier === 'full' ? '1080p' : '720p', audio: video ? c.audio : null } };
@@ -463,19 +482,24 @@ const samePic = (a, b) => Math.abs(a[0] - b[0]) < .02 && a[1].reduce((t, v, i) =
 async function importImages(files) {
   const g = G; if (!g || g.busy) return;
   const list = [...files].filter(f => !f.type || f.type.startsWith('image/')).slice(0, 6); if (!list.length) return toast('Non ho trovato un\'immagine da incollare.');
-  g.busy = true; let last;
+  g.busy = true; let last; const paths = [];
   try {
     for (const f of list) {
       toast('Porto l\'immagine nell\'app…');
       const blob = await shrink(f), u = await api('upload', { kind: g.kind, id: g.id, ext: 'jpg' });
       const r = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); if (!r.ok) throw new Error('Caricamento non riuscito: riprova.');
       const j = await api('import', { id: uid(), target_kind: g.kind, target_id: g.id, slot: g.slot, path: u.path, prompt: g.prompt, from: g.from });
-      S.jobs[j.id] = j; last = u.path; await loadUrls([u.path]);
+      S.jobs[j.id] = j; last = u.path; paths.push(last); await loadUrls([u.path]);
     }
   } finally { g.busy = false; if (last) route(); }
   if (cur.id !== g.id) return toast('Immagine salvata.');
-  if (g.kind === 'scene') { const c = D('scene', g.id); if (!c.image) { c.image = last; save('scene', g.id); route(); } close(); toast(c.image === last ? 'Sfondo salvato e scelto.' : 'Sfondo salvato: toccalo per usarlo.'); }
-  else if (g.slot === 'risultato') { close(); toast('Immagine salvata nel contenuto.'); }
+  if (g.kind === 'scene') {
+    const c = D('scene', g.id); let m = 'Foto salvata: toccala per usarla.';
+    if (g.slot === 'foto') { c.extra = [...(c.extra || []), ...paths]; m = paths.length === 1 ? 'Foto allegata: toccala e di\' da dove è scattata.' : paths.length + ' foto allegate: toccale e di\' da dove sono scattate.'; }
+    else if (g.slot !== 'proposta') { (c.views ||= {})[g.slot] = last; m = 'Prospettiva salvata.'; }
+    else if (!c.image) { c.image = last; m = 'Foto salvata e scelta come principale.'; }
+    save('scene', g.id); close(); route(); toast(m);
+  } else if (g.slot === 'risultato') { close(); toast('Immagine salvata nel contenuto.'); }
   else if (g.slot === 'proposta') { close(); toast('Immagine salvata: toccala per usarla come volto.'); }
   else A.view(g.slot, last);
 }
@@ -507,10 +531,28 @@ const A = {
   go: h => go(h), yes: () => answer?.(true), no: () => answer?.(false), close,
   newChar: () => go('#personaggio-' + create('character', { mode: 'guidato', answers: {}, views: {} })),
   newScene: () => { const from = cur.kind === 'content' ? cur.id : null; go('#scenario-' + create('scene', { aspect: from ? (D('content', from).aspect === '16:9' ? '16:9' : '9:16') : '9:16', from })); },
-  ownScene() { G = { slot: 'proposta', kind: 'scene', id: cur.id, prompt: 'Foto caricata', refs: [], from: 'upload' }; $('#view #gfile').click(); },
+  ownScene(slot) { close(); G = { slot, kind: 'scene', id: cur.id, prompt: 'Foto allegata', refs: [], from: 'upload' }; const f = view.querySelector('#gfile'); f.multiple = slot === 'foto'; f.click(); },
+  side(k, fix) {
+    const id = cur.id, c = D('scene', id), all = jobsOf('scene', id, k).flatMap(j => j.results), p = sidePath(c, k) || all[0], x = SIDES.find(v => v[0] === k), l = jobsOf('scene', id, k)[0];
+    open(`<h2>${x[1]}</h2>${p ? `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">` : `<p style="margin-top:8px">${x[2]}</p>`}${l?.status === 'failed' ? `<p class="err">${esc(l.error)}</p>` : ''}
+    ${p ? `<div class="row"><button data-act="setSide" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli' : 'Usa questa'}</button></div>` : ''}
+    ${all.length > 1 ? `<div class="film">${all.map(q => shot('setSide', k + '|' + q, media(q), '', '', c.views?.[k] === q)).join('')}</div>` : ''}
+    <div class="row" style="margin-top:14px"><button class="${p ? 'alt' : 'go'}" data-act="ownScene" data-arg="${k}">${p ? 'Allega un\'altra foto' : 'Allega la foto'}</button></div>
+    <label for="fix">Oppure falla creare: cosa vuoi precisare (facoltativo)</label><textarea id="fix" style="min-height:60px" placeholder="Si vede la porta d'ingresso">${esc(typeof fix === 'string' ? fix : '')}</textarea>
+    <div class="row" style="margin-top:10px"><button class="alt" data-act="makeSide" data-arg="${k}" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>Creala dalla principale</button><button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
+  },
+  setSide(arg) { const [k, p] = arg.split('|'), c = D('scene', cur.id); (c.views ||= {})[k] === p ? delete c.views[k] : c.views[k] = p; save('scene', cur.id); close(); route(); },
+  makeSide(k) { const c = D('scene', cur.id), t = $('#fix').value.trim(); return launch([{ slot: k, job: sideJob(c, k, t) }], 'scene', cur.id, SIDES.find(x => x[0] === k)[1]); },
+  extraPhoto(p) { open(`<img src="${esc(S.urls[p])}" alt=""><label for="xslot">Da dove è scattata</label><select id="xslot" data-photo="${esc(p)}">${opt([['', 'Scegli'], ['principale', 'Di fronte (principale)'], ...SIDES.map(x => [x[0], x[1]])], '')}</select><div class="row" style="margin-top:14px"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="dropExtra" data-arg="${esc(p)}">Togli</button></div>`); },
+  dropExtra(p) { const c = D('scene', cur.id); c.extra = c.extra.filter(x => x !== p); save('scene', cur.id); close(); route(); },
+  confirmScene() {
+    const c = D('scene', cur.id), id = cur.id; if (c.ok) { c.ok = false; save('scene', id); return route(); }
+    if (!c.image) return toast('Scegli prima la foto principale.'); if (!c.name?.trim()) { $('#sname').focus(); return toast('Dai un nome allo scenario.'); }
+    c.ok = true; save('scene', id, true); const k = c.from && D('content', c.from); if (k) { k.scene = id; save('content', c.from); go('#contenuto-' + c.from); } else go('#studio'); toast(c.name + ' è pronto da usare.');
+  },
   async sceneProposals() { const job = sceneJob(D('scene', cur.id)); if (job) await launch([1, 2, 3].map(() => ({ slot: 'proposta', job })), 'scene', cur.id, 'Tre proposte di scenario'); },
-  sceneImg(arg) { const c = D('scene', cur.id), [jid, p] = arg.split('|'); open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button data-act="setScene" data-arg="${esc(p)}" ${c.image === p ? 'disabled' : ''}>${c.image === p ? 'È lo sfondo scelto' : 'Usa questo sfondo'}</button><button class="alt" data-act="close">Chiudi</button>${c.image === p ? '' : `<button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button>`}</div>`); },
-  setScene(p) { D('scene', cur.id).image = p; save('scene', cur.id); close(); route(); },
+  sceneImg(arg) { const c = D('scene', cur.id), [jid, p] = arg.split('|'); open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button data-act="setScene" data-arg="${esc(p)}" ${c.image === p ? 'disabled' : ''}>${c.image === p ? 'È la foto principale' : 'Usa come principale'}</button><button class="alt" data-act="close">Chiudi</button>${c.image === p ? '' : `<button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button>`}</div>`); },
+  async setScene(p) { const c = D('scene', cur.id); close(); if (Object.keys(c.views || {}).length && !await ask('Cambi foto principale?', 'Le altre prospettive mostrano il posto di prima: verranno tolte e dovrai rifarle.', 'Cambia foto')) return; c.views = {}; c.image = p; save('scene', cur.id); close(); route(); },
   useScene() { const s = D('scene', cur.id), c = s.from && D('content', s.from); if (c) { c.scene = cur.id; save('content', s.from); return go('#contenuto-' + s.from); } go('#contenuto-' + create('content', { type: 'image', aspect: s.aspect || '9:16', items: [], duration: 5, tier: 'bozza', scene: cur.id })); },
   pickScene(id) { const c = D('content', cur.id); c.scene = id || null; save('content', cur.id); route(); },
   newItem: () => { const from = cur.kind === 'content' ? cur.id : null; go('#articolo-' + create('item', { photos: [], from })); },
@@ -541,18 +583,18 @@ const A = {
   async gpt(slot) {
     const { kind, id } = cur, c = D(kind, id), extra = $('#fix')?.value.trim();
     if (kind === 'character' && slot !== 'proposta' && !c.face) return toast('Scegli prima il volto.');
-    const job = kind === 'content' ? contentJob(c, 3).job : kind === 'scene' ? sceneJob(c) : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
-    const refs = job.refs, n = refs.length, what = kind === 'character' && VIEWS.find(v => v[0] === slot);
+    const job = kind === 'content' ? contentJob(c, 3).job : kind === 'scene' ? (slot === 'proposta' ? sceneJob(c) : sideJob(c, slot, extra)) : slot === 'proposta' ? faceJob(c) : viewJob(c, slot, extra).job; if (!job) return;
+    const refs = job.refs, n = refs.length, what = kind === 'character' && VIEWS.find(v => v[0] === slot), side = kind === 'scene' && SIDES.find(v => v[0] === slot);
     const prompt = !n ? `Crea un'immagine in formato ${job.aspect}.\n\n${job.prompt}` : [
       `Ti allego una foto${n > 1 ? ` con ${n} riquadri numerati` : ''}. Se in questo messaggio non vedi nessuna foto allegata, non creare niente e chiedimela.`,
-      `Crea un'immagine in formato ${job.aspect} partendo dalla foto: la persona deve restare esattamente la stessa. Tieni identici forma del viso, occhi, naso, bocca, sopracciglia, nei, attaccatura e volume dei capelli, età, corporatura e carnagione. Non abbellirla, non ringiovanirla e non reinterpretarla.`,
+      side ? '' : `Crea un'immagine in formato ${job.aspect} partendo dalla foto: la persona deve restare esattamente la stessa. Tieni identici forma del viso, occhi, naso, bocca, sopracciglia, nei, attaccatura e volume dei capelli, età, corporatura e carnagione. Non abbellirla, non ringiovanirla e non reinterpretarla.`,
       n > 1 ? 'I riquadri servono solo da riferimento: il risultato è una sola foto, senza riquadri e senza numeri.' : '',
-      what ? `Cambia solo inquadratura ed espressione: ${what[2]}. ${LOOK}${extra ? ' ' + extra : ''}` : job.prompt].filter(Boolean).join('\n\n');
+      what ? `Cambia solo inquadratura ed espressione: ${what[2]}. ${LOOK}${extra ? ' ' + extra : ''}` : (side ? `Crea un'immagine in formato ${job.aspect}. ` : '') + job.prompt].filter(Boolean).join('\n\n');
     const g = G = { slot, kind, id, prompt, refs, url: 'https://chatgpt.com/?' + (n ? '' : 'hints=picture_v2&') + 'q=' + encodeURIComponent(prompt) };
     const step = (k, t, b) => `<div class="note"><b>${k}. ${t}</b>${b}</div>`, row = b => `<div class="row" style="margin-top:10px">${b}</div>`, copy = '<button class="alt" data-act="gptCopy">Copia il prompt</button>';
     open(`<h2>Crea con ChatGPT</h2>${what ? `<p style="margin-top:8px"><b>Immagine: ${what[1].toLowerCase()}</b></p>` : ''}<p style="margin-top:8px">Usa il tuo abbonamento, quindi qui non spendi nulla.</p><div class="list">
       ${!n ? step(1, 'Invia il prompt', row(`<button class="go" data-act="gptOpen">Apri ChatGPT</button>${copy}`))
-        : step(1, 'Porta la foto in ChatGPT', `<div class="carry"><span id="gprev"></span><p>${phone ? 'Scegli ChatGPT dall\'elenco. Prima di inviare controlla che la foto ci sia; se manca il testo, incollalo: è già copiato.' : 'La foto viene copiata e il prompt è già scritto. In ChatGPT clicca nella casella, premi <b>Ctrl+V</b>, aspetta di vedere la foto e poi invia. Se il testo è partito da solo, ChatGPT ti chiede la foto: incollala nella risposta.'}</p></div><p class="small"><b>Senza la foto ChatGPT inventa un\'altra persona.</b></p>${row(`${phone ? '<button class="go" data-act="gptShare">Condividi con ChatGPT</button>' : '<button class="go" data-act="gptOpen">Copia la foto e apri ChatGPT</button>'}<button class="alt" data-act="gptSave">Scarica la foto</button>${copy}`)}`)}
+        : step(1, 'Porta la foto in ChatGPT', `<div class="carry"><span id="gprev"></span><p>${phone ? 'Scegli ChatGPT dall\'elenco. Prima di inviare controlla che la foto ci sia; se manca il testo, incollalo: è già copiato.' : 'La foto viene copiata e il prompt è già scritto. In ChatGPT clicca nella casella, premi <b>Ctrl+V</b>, aspetta di vedere la foto e poi invia. Se il testo è partito da solo, ChatGPT ti chiede la foto: incollala nella risposta.'}</p></div><p class="small"><b>Senza la foto ChatGPT inventa ${side ? 'un altro posto' : 'un\'altra persona'}.</b></p>${row(`${phone ? '<button class="go" data-act="gptShare">Condividi con ChatGPT</button>' : '<button class="go" data-act="gptOpen">Copia la foto e apri ChatGPT</button>'}<button class="alt" data-act="gptSave">Scarica la foto</button>${copy}`)}`)}
       ${step(2, 'Riporta qui l\'immagine', row('<button data-act="gptPick">Scegli il file</button><button class="alt" data-act="gptPaste">Incolla</button>'))}</div>
       <input type="file" id="gfile" accept="image/*" multiple hidden><details><summary>Prompt per ChatGPT</summary><p class="small" style="white-space:pre-wrap">${esc(prompt)}</p></details><button class="alt" data-act="close">Chiudi</button>`);
     // la foto si prepara subito: copia e condivisione partono solo se è già pronta
@@ -751,12 +793,17 @@ document.addEventListener('paste', e => {
 });
 document.addEventListener('change', async e => {
   if (e.target.id === 'gfile') { const f = [...e.target.files]; e.target.value = ''; return importImages(f).catch(err => toast(err.message)); }
+  if (e.target.id === 'xslot') {
+    const c = D('scene', cur.id), p = e.target.dataset.photo, k = e.target.value; if (!k) return; close();
+    if (k === 'principale') c.image = p; else (c.views ||= {})[k] = p;
+    c.extra = c.extra.filter(x => x !== p); save('scene', cur.id); return route();
+  }
   if (e.target.id === 'pslot') { const c = D('item', cur.id), p = e.target.dataset.photo; tagPhoto(c, p, e.target.value); save('item', cur.id); close(); return route(); }
   if (e.target.id === 'file') {
     const files = [...e.target.files]; e.target.value = ''; const k = slotNow; slotNow = null; await addPhotos(files, k);
     return;
   }
-  if (e.target.dataset?.f && ['content', 'item', 'settings', 'character', 'scene'].includes(cur.kind)) { const next = e.target.tagName === 'SELECT'; if (next || cur.kind !== 'character' || e.target.id === 'name') setTimeout(next ? route : refresh, 0); }
+  if (e.target.dataset?.f && ['content', 'item', 'settings', 'character', 'scene'].includes(cur.kind)) { const next = e.target.tagName === 'SELECT'; if (next || cur.kind !== 'character' || ['name', 'sname'].includes(e.target.id)) setTimeout(next ? route : refresh, 0); }
 });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'lock') return; e.preventDefault();
