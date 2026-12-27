@@ -495,7 +495,7 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     const d = String(b.description || "").trim();
     if (d.length < 20) throw new Fail("bad", "Descrivi la voce con almeno 20 caratteri.");
     const t = String(b.text || "").trim();
-    const r: any = await el("/v1/text-to-voice/design", { voice_description: d.slice(0, 1000), ...(t.length >= 100 ? { text: t.slice(0, 1000) } : { text: "Ciao, benvenuta nel mio studio. Oggi ti mostro un capo che secondo me ti piacerà: guarda come cade, senti che tessuto. Ti racconto come lo porto io." }) });
+    const r: any = await el("/v1/text-to-voice/design", { model_id: "eleven_ttv_v4", voice_description: d.slice(0, 1000), ...(t.length >= 100 ? { text: t.slice(0, 1000) } : { text: "Ciao, benvenuta nel mio studio. Oggi ti mostro un capo che secondo me ti piacerà: guarda come cade, senti che tessuto. Ti racconto come lo porto io." }) });
     return { previews: (r.previews || []).map((p: any) => ({ id: p.generated_voice_id, audio: p.audio_base_64, type: p.media_type })) };
   },
   async voice_save(b) {
@@ -507,7 +507,8 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     const text = String(b.text || "").trim();
     if (!text || text.length > 600) throw new Fail("bad", "Il testo deve avere tra 1 e 600 caratteri.");
     if (!/^[A-Za-z0-9]{10,40}$/.test(b.voice || "")) throw new Fail("bad", "Scegli prima la voce del personaggio.");
-    const pcm = await el(`/v1/text-to-speech/${b.voice}?output_format=pcm_24000`, { text, model_id: "eleven_v3" }, true) as ArrayBuffer;
+    const model = ["eleven_v4", "eleven_v3", "eleven_multilingual_v2"].includes(b.model) ? b.model : "eleven_v4";
+    const pcm = await el(`/v1/text-to-speech/${b.voice}?output_format=pcm_24000`, { text, model_id: model, ...(model === "eleven_v3" ? {} : { voice_settings: { stability: 0.5, similarity_boost: 0.85 } }) }, true) as ArrayBuffer;
     const path = `${b.kind}/${b.id}/${crypto.randomUUID()}.wav`;
     await put(path, wav(pcm, 24000), "audio/wav");
     return { path, seconds: pcm.byteLength / 48000 };
