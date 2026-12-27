@@ -99,9 +99,9 @@ audio{width:100%;margin:10px 0;height:46px}
 summary{cursor:pointer;font-weight:600;padding:12px 0}
 code{background:var(--card);padding:2px 6px;border-radius:5px;overflow-wrap:anywhere}
 
-#tabs{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr);padding:6px 2px calc(6px + env(safe-area-inset-bottom));z-index:5}
+#tabs{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,auto);justify-content:space-around;padding:6px 2px calc(6px + env(safe-area-inset-bottom));z-index:5}
 #tabs .brand{display:none}
-#tabs a{color:var(--soft);text-decoration:none;font-size:clamp(11px,3vw,13px);font-weight:600;display:grid;justify-items:center;gap:3px;padding:6px 0;border-radius:12px}
+#tabs a{color:var(--soft);text-decoration:none;font-size:clamp(10.5px,3vw,13px);white-space:nowrap;font-weight:600;display:grid;justify-items:center;gap:3px;padding:6px 0;border-radius:12px}
 #tabs svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 #tabs a[aria-current]{color:var(--mark)}
 
@@ -115,7 +115,7 @@ dialog>img,dialog>video{width:100%;max-height:60dvh;object-fit:contain;backgroun
 @media(min-width:960px){
 body{padding:0 0 0 220px}
 main{padding:44px 48px 60px}
-#tabs{inset:0 auto 0 0;width:220px;background:var(--plum);border:0;display:flex;flex-direction:column;gap:4px;padding:32px 16px}
+#tabs{inset:0 auto 0 0;width:220px;background:var(--plum);border:0;display:flex;flex-direction:column;gap:4px;padding:32px 16px;justify-content:flex-start}
 #tabs .brand{display:block;color:#fff;font-size:29px;padding:0 12px 30px}
 #tabs a{display:flex;gap:13px;align-items:center;font-size:16px;color:#e2c4d2;padding:12px}
 #tabs a:hover{background:var(--plum2)}

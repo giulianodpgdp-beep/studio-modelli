@@ -262,7 +262,7 @@ function vItem(id) {
 /* ---------- studio: gli scenari ---------- */
 function vScenes() {
   const all = Object.values(S.docs.scene).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<h1>Studio</h1><p class="soft">I tuoi scenari fissi: li scegli quando crei una foto o un video, così lo sfondo resta sempre lo stesso.</p>
+  view.innerHTML = `<h1>Scenari</h1><p class="soft">I tuoi scenari fissi: li scegli quando crei una foto o un video, così lo sfondo resta sempre lo stesso.</p>
   <div class="film">${shot('newScene', '', '<span class="fill">Crea uno scenario</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#scenario-' + d.id, d.data.image ? media(d.data.image) : '<span class="fill">Da creare</span>', d.data.name || 'Senza nome', d.data.ok ? 'Pronto' : 'In costruzione', d.data.ok)).join('')}</div>`;
 }
 /* Il posto visto da tutti i lati: [chiave, nome, cosa inquadrare, inquadratura per il motore, ruolo nel prompt, parole che la richiamano, serve?] */
@@ -306,7 +306,7 @@ const sceneJob = c => { const t = (c.desc || '').trim(); if (!t) { toast('Descri
 /* ---------- crea ---------- */
 function vCreateList() {
   const all = Object.values(S.docs.content).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<h1>Crea</h1><p class="soft">Scegli il personaggio, aggiungi la merce, descrivi la scena.</p><button class="go" data-act="newContent">Nuovo contenuto</button>
+  view.innerHTML = `<h1>Crea contenuto</h1><p class="soft">Scegli personaggio, scenario e merce, poi descrivi la scena.</p><button class="go" data-act="newContent">Nuovo contenuto</button>
   <div class="film">${all.map(d => { const j = jobsOf('content', d.id).find(x => x.results.length), n = (d.data.items || []).map(i => D('item', i)?.name).filter(Boolean).join(', '); return shot('go', '#contenuto-' + d.id, j ? media(j.results[0]) : '<span class="fill">Bozza</span>', n || d.data.desc || 'Bozza', D('character', d.data.character)?.name || ''); }).join('') || '<p>Ancora nessun contenuto.</p>'}</div>`;
 }
 function vContent(id) {
@@ -314,8 +314,8 @@ function vContent(id) {
   const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), sc = c.scene && D('scene', c.scene)?.image, used = ch ? refKeys(c, ch) : [], jobs = jobsOf('content', id), ready = c.character && c.items?.length && (c.desc || '').trim();
   view.innerHTML = `<a href="#crea" class="back">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
   <section><header><h2>Chi</h2></header><div class="list">${chars.map(d => `<button class="pick" data-act="pickChar" data-arg="${d.id}" aria-pressed="${c.character === d.id}"><img src="${esc(S.urls[d.data.face])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}${d.data.voice ? ', con voce' : ''}</span></button>`).join('') || '<p>Serve prima un personaggio con un volto scelto.</p><a class="button alt" href="#personaggi">Vai ai personaggi</a>'}</div></section>
-  <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[itMain(d.data)])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${itMissing(d.data).length ? 'Mancano: ' + itMissing(d.data).map(x => x[1].toLowerCase()).join(', ') : esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
   <section><header><h2>Dove</h2></header><div class="list"><button class="pick" data-act="pickScene" data-arg="" aria-pressed="${!sc}"><span><b>Sfondo creato dall'AI</b>Ogni volta diverso, segue la tua descrizione della scena</span></button>${Object.values(S.docs.scene).filter(d => d.data.image).map(d => `<button class="pick" data-act="pickScene" data-arg="${d.id}" aria-pressed="${c.scene === d.id}"><img src="${esc(S.urls[d.data.image])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}, sempre lo stesso sfondo</span></button>`).join('')}</div><button class="alt" data-act="newScene">Crea uno scenario</button></section>
+  <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[itMain(d.data)])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${itMissing(d.data).length ? 'Mancano: ' + itMissing(d.data).map(x => x[1].toLowerCase()).join(', ') : esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
   <section><header><h2>Che contenuto</h2></header>
     ${seg('type', [['image', 'Foto'], ['video', 'Video']], c.type)}
     <div class="two"><div><label for="asp">Formato</label><select id="asp" data-f="aspect">${opt([['9:16', 'Verticale (Reel)'], ['3:4', 'Ritratto'], ['1:1', 'Quadrato'], ['16:9', 'Orizzontale']], c.aspect)}</select></div>
