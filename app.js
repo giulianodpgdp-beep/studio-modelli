@@ -298,7 +298,7 @@ function vScene(id) {
     ${pics.length ? `<label for="shotText">Cosa si deve vedere</label><textarea id="shotText" data-f="shotText" style="min-height:80px" placeholder="L'angolo opposto, con una scrivania e due microfoni. Stessa finestra e stesso pavimento.">${esc(c.shotText)}</textarea><div class="row" style="margin:12px 0"><button class="alt" data-act="helpShot" ${S.keys.claude ? '' : 'disabled'}>Scrivilo con Claude</button></div>` : '<p class="soft small">Parte dalla descrizione qui sopra.</p>'}
     <div class="row"><button class="go" data-act="makePic" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>Crea con Higgsfield</button><button class="alt" data-act="gpt" data-arg="proposta">Crea con ChatGPT</button></div></section>
   <section id="c-name"><header><h2>Salva con un nome</h2></header><label for="sname">Nome dello scenario</label><input id="sname" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="Atelier chiaro">
-    <div class="row" style="margin-top:14px"><button data-act="confirmScene">${c.ok ? 'Riapri la costruzione' : 'Conferma scenario'}</button><button class="alt" data-act="useScene" ${pics.length ? '' : 'disabled'}>Usa in un contenuto</button><button class="text danger" data-act="delete" data-arg="scene">Elimina</button></div></section>`;
+    <div class="row" style="margin-top:14px"><button data-act="confirmScene">${c.ok ? 'Riapri la costruzione' : 'Conferma scenario'}</button><button class="text danger" data-act="delete" data-arg="scene">Elimina</button></div></section>`;
 }
 const EMPTY = "Ambiente vuoto: nessuna persona, nessun manichino, nessun capo d'abbigliamento. Fotografia realistica ad altezza degli occhi, inquadratura ampia con il pavimento visibile, spazio libero al centro per una persona in piedi a figura intera. Materiali veri, luce credibile.";
 /* Senza foto si parte dalla descrizione; se ci sono già foto, si crea un'altra vista dello stesso posto */
@@ -598,7 +598,6 @@ const A = {
     if (used && (!c.views.primo_piano || !c.views.fronte)) c.ok = false;
     save(kind, id); route(); toast('Foto eliminata.');
   },
-  useScene() { const s = D('scene', cur.id), c = s.from && D('content', s.from); if (c) { c.scene = cur.id; save('content', s.from); return go('#contenuto-' + s.from); } go('#contenuto-' + create('content', { type: 'image', aspect: s.aspect || '9:16', items: [], duration: 5, tier: 'bozza', scene: cur.id })); },
   pickPlace(p) { const c = D('content', cur.id), sc = D('scene', c.scene), n = placeMax(c), l = placeRefs(sc, c, n); if (l.includes(p)) { if (l.length === 1) return toast('Serve almeno una foto dello scenario.'); c.places = l.filter(x => x !== p); } else { if (l.length >= n) return toast(`Al massimo ${n} foto: togline prima una.`); c.places = picsOf(sc).filter(x => l.includes(x) || x === p); } save('content', cur.id); route(); },
   pickScene(id) { const c = D('content', cur.id); delete c.places; c.scene = id || null; save('content', cur.id); route(); },
   newItem: () => { const from = cur.kind === 'content' ? cur.id : null; go('#articolo-' + create('item', { photos: [], from })); },
