@@ -349,6 +349,50 @@ async function help(b: any) {
   return { reply: { messaggio: String(out.messaggio || ""), domande: (Array.isArray(out.domande) ? out.domande : []).filter((q: any) => q?.domanda && Array.isArray(q.opzioni)), proposte }, usd };
 }
 
+const CHECK_TOOL = {
+  name: "controllo", description: "Consegna il controllo di coerenza delle immagini",
+  input_schema: {
+    type: "object", required: ["sintesi", "stessa_persona", "immagini", "priorita"],
+    properties: {
+      sintesi: { type: "string", description: "Una o due frasi: sono coerenti? cosa conta di più" },
+      stessa_persona: { type: "string", enum: ["si", "quasi", "no"] },
+      immagini: { type: "array", items: { type: "object", required: ["chiave", "giudizio", "motivo", "correzione"], properties: { chiave: { type: "string", description: "La chiave dell'immagine, esattamente come indicata" }, giudizio: { type: "string", enum: ["ottima", "buona", "accettabile", "da_rifare"] }, motivo: { type: "string", description: "Una o due frasi con ciò che si vede davvero" }, correzione: { type: "string", description: "Istruzione pronta da dare al generatore per rifarla meglio; vuota se ottima" } } } },
+      priorita: { type: "string", description: "Cosa rifare per primo e perché, oppure che si può procedere" },
+    },
+  },
+};
+// Confronta le immagini di riferimento con il volto scelto
+async function check(b: any) {
+  need("Claude", "ANTHROPIC_API_KEY");
+  if (!UUID.test(b.id || "") || !/^[a-z0-9-]{1,40}$/.test(b.target_id || "")) throw new Fail("bad", "Richiesta non valida.");
+  const list = (Array.isArray(b.images) ? b.images : []).slice(0, 7).filter((x: any) => FILE_OK.test(x?.path || "") && x.path.startsWith(`character/${b.target_id}/`) && /^[a-z_]{2,20}$/.test(x.key || ""));
+  if (list.length < 2) throw new Fail("bad", "Serve il volto scelto e almeno un'altra immagine.");
+  const urls = await signed(list.map((x: any) => x.path));
+  const content: any[] = [];
+  for (const x of list) {
+    if (!urls[x.path]) throw new Fail("file", "Non trovo uno dei file salvati.");
+    content.push({ type: "text", text: `Immagine "${x.key}" (${String(x.name || "").slice(0, 40)}). Deve mostrare: ${String(x.want || "").slice(0, 300)}` }, { type: "image", source: { type: "url", url: urls[x.path] } });
+    if (typeof x.zoom === "string" && x.zoom.length < 900000 && /^[A-Za-z0-9+/=]+$/.test(x.zoom)) content.push({ type: "text", text: `Ingrandimento del viso di "${x.key}":` }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: x.zoom } });
+  }
+  content.push({ type: "text", text: `Descrizione voluta del personaggio: ${String(b.description || "non indicata").slice(0, 2000)}\n\nConfronta ogni immagine con "volto". Non dare un giudizio a "volto": è il riferimento.` });
+  const r = await fetch(AN + "/v1/messages", {
+    method: "POST", headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-5-6", max_tokens: 3000, tools: [CHECK_TOOL], tool_choice: { type: "tool", name: "controllo" },
+      system: "Controlli le immagini di riferimento di un personaggio inventato, generato con l'AI, che servirà a produrre foto e video di moda sempre con la stessa persona. Sei un controllore severo e onesto: non rassicurare, segnala ogni differenza che si ripeterebbe nei video. Procedi tratto per tratto: forma del viso e della mandibola, sopracciglia, forma e colore degli occhi, naso, labbra, denti, nei e lentiggini, attaccatura, lunghezza e volume dei capelli, carnagione, età apparente, corporatura (volume di braccia, busto e fianchi rispetto a \"volto\" e alla descrizione), vestiti base uguali. Controlla anche che inquadratura ed espressione siano quelle richieste (neutra vuol dire bocca chiusa, senza sorriso), e che non ci siano difetti: mani, dita, denti, asimmetrie innaturali, pelle di plastica. Una luce un po' diversa non è un difetto grave. \"da_rifare\" solo se persona, corporatura o espressione sono sbagliate in modo che rovinerebbe i video; \"accettabile\" se si può usare ma si può migliorare. Se un dettaglio non si vede, dillo invece di supporre. Scrivi in italiano semplice e breve. Nelle correzioni descrivi cosa ottenere, in modo concreto, senza citare i nomi delle immagini.",
+      messages: [{ role: "user", content }],
+    }),
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Fail(r.status === 401 ? "bad_key" : "claude", "Claude: " + (d?.error?.message || r.status), 422);
+  const usd = ((d.usage?.input_tokens || 0) * 3 + (d.usage?.output_tokens || 0) * 15) / 1e6;
+  await db.from("studio_jobs").insert({ id: b.id, type: "review", status: "done", provider: "claude", model: d.model, target_kind: "character", target_id: b.target_id, cost_usd: usd, finished_at: new Date().toISOString() });
+  const out = d.content?.find((c: any) => c.type === "tool_use")?.input;
+  const keys = list.map((x: any) => x.key), immagini = (Array.isArray(out?.immagini) ? out.immagini : []).filter((x: any) => keys.includes(x?.chiave) && x.chiave !== "volto");
+  if (!immagini.length) throw new Fail("claude", "Il controllo è arrivato incompleto: riprova.", 502);
+  return { result: { sintesi: String(out.sintesi || ""), stessa: out.stessa_persona, priorita: String(out.priorita || ""), immagini }, usd };
+}
+
 // Immagine fatta fuori dall'app (abbonamento ChatGPT) e riportata qui: vale come una generazione a costo zero
 async function importImage(b: any) {
   const { id, target_kind: kind, target_id: tid, path } = b;
@@ -452,6 +496,7 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
   },
   review,
   help,
+  check,
   import: importImage,
   async voices() {
     const r: any = await el("/v2/voices?page_size=100");

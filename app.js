@@ -130,7 +130,7 @@ const ASK = [
 const VIEWS = [
   ['primo_piano', 'Volto neutro', 'primo piano del viso, frontale, espressione neutra e rilassata, bocca chiusa, sguardo in camera', 'Sempre: è la base', 'definitive face reference: features, skin, hairline'],
   ['trequarti', 'Tre quarti', 'primo piano di viso e spalle, testa girata di 45 gradi, espressione neutra, bocca chiusa', 'Sempre', 'the same face turned 45 degrees'],
-  ['fronte', 'Figura intera', 'figura intera di fronte, in piedi, dalla testa alle scarpe, braccia rilassate, espressione neutra', 'Sempre', 'body proportions, height and hair length; its plain clothes are only a neutral base'],
+  ['fronte', 'Figura intera', 'figura intera di fronte, in piedi, dalla testa alle scarpe, braccia rilassate, espressione neutra, bocca chiusa, corporatura identica alla foto a mezzo busto: stesso volume di braccia, busto e fianchi', 'Sempre', 'body proportions, height and hair length; its plain clothes are only a neutral base'],
   ['sorriso', 'Sorriso', 'primo piano del viso, frontale, sorriso naturale con i denti visibili, sguardo in camera', 'Se sorride o parla', 'how this person smiles: teeth and cheeks; use only for smiling or speaking moments'],
   ['profilo', 'Profilo', 'viso e spalle di profilo a 90 gradi, espressione neutra, bocca chiusa', 'Se si gira', 'the same face in profile'],
   ['retro', 'Di spalle', 'figura intera di spalle, dalla testa alle scarpe, braccia rilassate', 'Se si vede da dietro', 'the same person from behind: hair and body']];
@@ -162,6 +162,8 @@ const keyNote = k => S.keys[k] ? '' : `<p class="note">${{ higgsfield: 'Per gene
 
 // ancora da fare; finché il volto neutro non è approvato c'è solo quello
 const todo = id => { const c = D('character', id), l = VIEWS.filter(([k]) => !c.views?.[k] && !jobsOf('character', id, k).some(j => running(j) || j.results.length)); return c.views?.primo_piano ? l : l.filter(v => v[0] === 'primo_piano'); };
+// le immagini approvate e, se non ce n'è una approvata, l'ultima arrivata
+const checkList = id => { const c = D('character', id); return VIEWS.map(([key, name, want]) => ({ key, name, want, path: c.views?.[key] || jobsOf('character', id, key).find(j => j.results.length)?.results[0] })).filter(x => x.path); };
 function vCharacter(id) {
   const c = D('character', id); if (!c) return go('#personaggi');
   const prop = jobsOf('character', id, 'proposta'), mode = c.mode || 'guidato', views = c.views || {}, done = VIEWS.filter(v => views[v[0]]).length;
@@ -187,6 +189,7 @@ function vCharacter(id) {
     <div class="row">${!views.primo_piano && jobsOf('character', id, 'primo_piano').some(j => j.results.length) ? '<button data-act="view" data-arg="primo_piano">Guarda e approva il volto neutro</button>'
       : `<button data-act="allViews" ${c.face && todo(id).length ? '' : 'disabled'}>${views.primo_piano ? 'Crea quelle mancanti' : 'Crea il volto neutro'}</button>${todo(id)[0] ? `<button class="alt" data-act="gpt" data-arg="${todo(id)[0][0]}" ${c.face ? '' : 'disabled'}>Con ChatGPT: ${todo(id)[0][1].toLowerCase()}</button>` : ''}`}</div>
     <p class="soft small" style="margin-top:12px">Con ChatGPT le fai una alla volta: riportata la prima, il pulsante passa alla successiva. Per farne una precisa o rifarla, toccala.</p>
+    <div class="note"><b>Sono la stessa persona?</b><p class="small" style="margin:4px 0 12px">Claude confronta tutte le immagini con il volto scelto, tratto per tratto, e ti dice cosa rifare. Costa pochi centesimi.</p><div class="row"><button class="alt" data-act="check" ${S.keys.claude && c.face && checkList(id).length ? '' : 'disabled'}>Controlla con Claude</button>${c.check ? '<button class="text" data-act="showCheck">Rivedi l\'ultimo controllo</button>' : ''}</div></div>
   </section>
   <section id="s-voce"><header><h2>Voce</h2></header>${keyNote('elevenlabs')}
     <p>${c.voice ? `Voce abbinata: <b>${esc(c.voice.name)}</b>` : 'Nessuna voce abbinata.'}</p>
@@ -491,16 +494,40 @@ const A = {
     open(`<img src="${esc(S.urls[p])}" alt=""><div class="row"><button data-act="setFace" data-arg="${esc(p)}" ${c.face === p ? 'disabled' : ''}>${c.face === p ? 'È il volto scelto' : 'Usa questo volto'}</button><button class="alt" data-act="close">Chiudi</button>${c.face === p ? '' : `<button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button>`}</div>`);
   },
   async setFace(p) { const c = D('character', cur.id), had = Object.keys(c.views || {}).length; close(); if (had && !await ask('Cambi volto?', 'Le immagini approvate mostrano il volto di prima: verranno tolte e dovrai rifarle.', 'Cambia volto')) return; c.face = p; c.views = {}; c.ok = false; save('character', cur.id); route(); },
-  view(k, show) {
+  view(k, show, fix = '') {
     const c = D('character', cur.id), l = jobsOf('character', cur.id, k), all = l.flatMap(j => j.results), p = show || c.views?.[k] || all[0], bad = l[0]?.status === 'failed' && l[0].error;
     if (!c.face) return toast('Scegli prima il volto.');
     if (!p) { if (k !== 'primo_piano' && !c.views?.primo_piano) return toast('Prima approva il volto neutro: le altre nascono da lì.'); }
     open(`<h2>${esc(VIEWS.find(v => v[0] === k)[1])}</h2>${p ? `<img src="${esc(S.urls[p])}" alt="" style="margin-top:10px">` : ''}${bad ? `<p class="err">${esc(bad)}</p>` : ''}
     ${p ? `<div class="row"><button data-act="okView" data-arg="${k}|${esc(p)}">${c.views?.[k] === p ? 'Togli l\'approvazione' : 'Approva'}</button></div>` : ''}
     ${all.length > 1 ? `<div class="film">${all.map(x => shot('okView', k + '|' + x, media(x), '', '', c.views?.[k] === x)).join('')}</div>` : ''}
-    <label for="fix">Cosa vuoi cambiare (facoltativo)</label><textarea id="fix" style="min-height:70px" placeholder="Capelli dietro le spalle, sguardo più rilassato"></textarea><div class="row" style="margin-top:10px"><button class="alt" data-act="redoView" data-arg="${k}">${p ? 'Rifai' : 'Crea'}</button><button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
+    <label for="fix">Cosa vuoi cambiare (facoltativo)</label><textarea id="fix" style="min-height:70px" placeholder="Capelli dietro le spalle, sguardo più rilassato">${esc(fix)}</textarea><div class="row" style="margin-top:10px"><button class="alt" data-act="redoView" data-arg="${k}">${p ? 'Rifai' : 'Crea'}</button><button class="alt" data-act="gpt" data-arg="${k}">Crea con ChatGPT</button><button class="alt" data-act="close">Chiudi</button></div>`);
   },
   okView(arg) { const [k, p] = arg.split('|'), c = D('character', cur.id); (c.views ||= {})[k] === p ? delete c.views[k] : c.views[k] = p; save('character', cur.id); close(); route(); if (k === 'primo_piano' && c.views[k]) toast('Volto neutro approvato: ora puoi creare le altre.'); },
+  async check() {
+    const id = cur.id, c = D('character', id), list = [{ key: 'volto', name: 'Volto scelto', want: 'il riferimento: mezzo busto, viso e corporatura giusti', path: c.face }, ...checkList(id)];
+    open('<h2>Controllo in corso</h2><p style="margin-top:8px">Claude confronta le immagini tratto per tratto. Ci vuole mezzo minuto.</p>');
+    await loadUrls(list.map(x => x.path));
+    // nelle inquadrature larghe il viso è piccolo: si manda anche un ingrandimento
+    const area = { volto: [.2, 0, .6, .45], fronte: [.3, 0, .4, .25] };
+    const images = await Promise.all(list.map(async x => {
+      const a = area[x.key]; if (!a) return x;
+      const i = await createImageBitmap(await (await fetch(S.urls[x.path])).blob()), cv = document.createElement('canvas'), k = 900 / (a[2] * i.width); cv.width = 900; cv.height = Math.round(a[3] * i.height * k);
+      cv.getContext('2d').drawImage(i, a[0] * i.width, a[1] * i.height, a[2] * i.width, a[3] * i.height, 0, 0, cv.width, cv.height);
+      return { ...x, zoom: cv.toDataURL('image/jpeg', .88).split(',')[1] };
+    }));
+    const r = await api('check', { id: uid(), target_id: id, images, description: c.mode === 'libero' ? c.prompt : guided(c.answers) });
+    S.spent += r.usd; c.check = { ...r.result, at: new Date().toISOString(), paths: Object.fromEntries(list.map(x => [x.key, x.path])) }; save('character', id);
+    if (cur.id !== id) return toast('Controllo pronto.'); route(); A.showCheck();
+  },
+  showCheck() {
+    const c = D('character', cur.id), k = c.check, now = Object.fromEntries(checkList(cur.id).map(x => [x.key, x.path])), G4 = { ottima: 'Ottima', buona: 'Buona', accettabile: 'Accettabile', da_rifare: 'Da rifare' };
+    const miss = VIEWS.filter(v => !now[v[0]]).map(v => v[1].toLowerCase()), moved = k.paths.volto !== c.face;
+    open(`<h2>${{ si: 'Sì, è la stessa persona', quasi: 'Quasi: qualcosa cambia', no: 'No, non è la stessa persona' }[k.stessa] || 'Controllo'}</h2><p class="small soft" style="margin-top:6px">Controllo del ${new Date(k.at).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>${moved ? '<p class="err">Hai cambiato volto dopo questo controllo: rifallo.</p>' : ''}<p>${esc(k.sintesi)}</p>
+    <div class="list">${VIEWS.flatMap(([key, name]) => { const x = k.immagini.find(i => i.chiave === key); if (!x) return []; const p = k.paths[key], same = now[key] === p; return `<div class="pick verdict"><img src="${esc(S.urls[p] || '')}" alt=""><span><b>${name}: <i class="v ${x.giudizio}">${G4[x.giudizio]}</i></b>${esc(x.motivo)}${same ? /accettabile|da_rifare/.test(x.giudizio) && x.correzione ? `<button class="alt" data-act="fixView" data-arg="${key}">Correggi e rifai</button>` : '' : '<em class="soft">Cambiata dopo il controllo.</em>'}</span></div>`; }).join('')}</div>
+    <p><b>Da fare.</b> ${esc(k.priorita)}</p>${miss.length ? `<p class="small soft">Ancora da creare: ${miss.join(', ')}.</p>` : ''}<div class="row"><button class="alt" data-act="check">Controlla di nuovo</button><button class="alt" data-act="close">Chiudi</button></div>`);
+  },
+  fixView(k) { const x = D('character', cur.id).check.immagini.find(i => i.chiave === k); A.view(k, null, x.correzione); },
   redoView(k) { const t = $('#fix').value.trim(); return launch([viewJob(D('character', cur.id), k, t)], 'character', cur.id, VIEWS.find(v => v[0] === k)[1]); },
   allViews() { const c = D('character', cur.id), l = todo(cur.id).map(([k]) => viewJob(c, k)); return launch(l, 'character', cur.id, !c.views?.primo_piano ? 'Volto neutro' : l.length === 1 ? 'Una immagine' : l.length + ' immagini'); },
   async voices() {
