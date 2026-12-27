@@ -106,6 +106,18 @@ const jobShot = (j, marked, act = 'open') => running(j) ? `<div class="shot"><sp
 const seg = (field, opts, val) => `<div class="seg">${opts.map(([v, t]) => `<button type="button" data-act="seg" data-arg="${field}|${v}" aria-pressed="${v === val}">${t}</button>`).join('')}</div>`;
 const opt = (list, val) => list.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}"${v === (val ?? '') ? ' selected' : ''}>${esc(t)}</option>`; }).join('');
 
+/* Il set: fondale di carta che scende a terra, softbox, sedia con la giacca pronta da indossare */
+const SCENE = `<svg viewBox="0 0 900 560" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><defs><linearGradient id="pa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d3d9"/><stop offset=".68" stop-color="#efb6c2"/><stop offset="1" stop-color="#f6ccd4"/></linearGradient><linearGradient id="be" x1="0" y1="0" x2="1" y2=".5"><stop offset="0" stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+<rect width="900" height="560" fill="#2c1130"/><rect y="455" width="900" height="105" fill="#210b25"/>
+<path d="M448 62V500M858 62V500" stroke="#12050f" stroke-width="7"/><path d="M448 440l-26 66M448 440l26 66M858 440l-26 66M858 440l26 66" stroke="#12050f" stroke-width="5"/>
+<path d="M472 66H836V396c0 62 30 104 64 164H400c44-60 72-102 72-164z" fill="url(#pa)"/><path d="M472 396c0 62-28 104-72 164h70c30-62 44-110 44-170V66h-42z" fill="#d998a8" opacity=".5"/>
+<rect x="440" y="48" width="428" height="26" rx="13" fill="#f9dfe3"/><rect x="440" y="62" width="428" height="12" rx="6" fill="#cf8fa0"/>
+<path d="M352 116L900 150V500L352 250z" fill="url(#be)"/>
+<path d="M300 210V508M300 430l-34 78M300 430l34 78" stroke="#12050f" stroke-width="6"/><path d="M262 118l92-26v176l-92-34z" fill="#170819"/><path d="M354 92l17-5v188l-17-7z" fill="#fff6ee"/>
+<ellipse cx="672" cy="497" rx="112" ry="13" fill="#a8586f" opacity=".45"/>
+<path d="M612 392L596 496M718 392l18 104M632 398l-4 84M702 398l6 84" stroke="#4a2017" stroke-width="8" stroke-linecap="round"/><path d="M600 378h130l8 18H594z" fill="#7a3524"/><path d="M600 378h130l2 6H598z" fill="#a24d35"/><path d="M614 380L606 236M716 380l8-144" stroke="#5d281c" stroke-width="9" stroke-linecap="round"/>
+<path d="M598 232c18-14 40-18 66-18s50 4 68 18c12 40 18 92 18 142-10 6-24 8-36 6l-6-54-8 58c-26 5-52 5-76 0l-6-58-8 54c-12 2-24 0-34-6 0-52 8-102 22-142z" fill="#f2452a"/><path d="M700 220c14 3 24 6 32 12 12 40 18 92 18 142-10 6-24 8-36 6l-6-54-8 58-22 3c16-52 24-112 22-167z" fill="#c22f18"/><path d="M640 217l24 62 26-62-8-3h-34z" fill="#8f1f0e"/><path d="M640 217l-14 34 38 50 40-50-14-34-26 58z" fill="#ff6b50"/><circle cx="664" cy="322" r="4.500" fill="#2c1130"/><circle cx="664" cy="350" r="4.500" fill="#2c1130"/>
+<path d="M508 512l30 16M538 511l-29 18" stroke="#f2452a" stroke-width="7"/></svg>`;
 /* ---------- personaggio ---------- */
 const ASK = [
   ['genere', 'Persona', ['donna', 'uomo', 'persona androgina']], ['eta', 'Età', ['20-25 anni', '25-30 anni', '30-40 anni', '40-50 anni', '50-60 anni', 'oltre 60 anni']],
@@ -126,42 +138,43 @@ const charRefs = c => [...new Set([c.face, c.views?.primo_piano, c.views?.fronte
 
 function vCharacters() {
   const all = Object.values(S.docs.character).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<h1>Personaggi</h1><p class="soft">Li crei una volta e li riusi in ogni contenuto.</p>${keyNote('higgsfield')}
-  <div class="film">${shot('newChar', '', '<span class="fill">Crea un personaggio</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#personaggio-' + d.id, d.data.face ? media(d.data.face) : '<span class="fill">Volto da scegliere</span>', d.data.name || 'Senza nome', d.data.ok ? 'Pronto' : 'In costruzione', d.data.ok)).join('')}</div>`;
+  view.innerHTML = `<div class="set">${SCENE}<span class="brand">Model Studio</span><div class="say"><h1>${all.length ? 'I tuoi personaggi' : 'Il set è pronto'}</h1><p>${all.length ? 'Scegline uno da perfezionare, oppure portane un altro sul set.' : 'Crea il primo personaggio: lo vestirai con la tua merce ogni volta che vuoi.'}</p><button class="go" data-act="newChar">Crea un personaggio</button></div></div>${keyNote('higgsfield')}
+  ${all.length ? `<div class="film">${all.map(d => shot('go', '#personaggio-' + d.id, d.data.face ? media(d.data.face) : '<span class="fill">Volto da scegliere</span>', d.data.name || 'Senza nome', d.data.ok ? 'Pronto' : 'In costruzione', d.data.ok)).join('')}</div>` : ''}`;
 }
 const keyNote = k => S.keys[k] ? '' : `<p class="note">${{ higgsfield: 'Per generare immagini e video manca la chiave di Higgsfield.', elevenlabs: 'Per le voci manca la chiave di ElevenLabs.', claude: 'Per la revisione manca la chiave di Claude.' }[k]} Trovi i passaggi in <a href="#impostazioni">Conti</a>.</p>`;
 
 function vCharacter(id) {
   const c = D('character', id); if (!c) return go('#personaggi');
   const prop = jobsOf('character', id, 'proposta'), mode = c.mode || 'guidato', views = c.views || {}, done = VIEWS.filter(v => views[v[0]]).length;
-  view.innerHTML = `<a href="#personaggi" class="small">Tutti i personaggi</a>
+  view.innerHTML = `<a href="#personaggi" class="back">Tutti i personaggi</a>
   <h1>${esc(c.name || 'Nuovo personaggio')}</h1><p class="soft">${c.ok ? 'Pronto da usare.' : 'Ogni modifica si salva da sola.'}</p>
-  <section><header><h2>Descrivilo</h2></header>
+  <div class="steps">${[['s-desc', 'Descrizione', prop.length || c.face], ['s-volto', 'Volto', c.face], ['s-viste', 'Angolazioni', views.fronte], ['s-voce', 'Voce', c.voice], ['s-nome', 'Nome', c.ok]].map(([a, t, ok]) => `<a href="#" data-act="jump" data-arg="${a}" class="${ok ? 'ok' : ''}">${t}</a>`).join('')}</div>
+  <div class="cols"><div><section id="s-desc"><header><h2>Descrivilo</h2></header>
     ${seg('mode', [['guidato', 'Con le domande'], ['libero', 'Scrivo io']], mode)}
     ${mode === 'guidato' ? `<div class="two">${ASK.map(([k, t, o]) => `<div><label for="a-${k}">${t}</label><select id="a-${k}" data-f="answers.${k}">${opt([['', 'Scegli'], ...o], c.answers?.[k])}</select></div>`).join('')}</div>
       <label for="a-segni">Segni particolari</label><input id="a-segni" data-f="answers.segni" value="${esc(c.answers?.segni)}" placeholder="Lentiggini, neo sulla guancia, barba curata">
       <div class="row" style="margin-top:12px"><button class="text" data-act="toFree">Trasforma in testo e modificalo</button></div>`
       : `<label for="prompt">Prompt del personaggio</label><textarea id="prompt" data-f="prompt" placeholder="Donna di 28 anni, viso ovale, capelli castani mossi…">${esc(c.prompt)}</textarea>`}
   </section>
-  <section><header><h2>Scegli il volto</h2></header>
+  <section id="s-volto"><header><h2>Scegli il volto</h2></header>
     <p class="soft small">Genera qualche proposta e cerchia quella giusta: diventa la base di tutte le altre immagini.</p>
     <div class="film">${prop.map(j => jobShot(j, c.face, 'face')).join('') || '<div class="shot"><span class="ph"><span class="fill">Qui arrivano le proposte</span></span></div>'}</div>
-    <button data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button>
+    <button class="go" data-act="proposals" ${S.keys.higgsfield || S.keys.openai ? '' : 'disabled'}>${prop.length ? 'Altre 3 proposte' : 'Genera 3 proposte'}</button>
   </section>
-  <section class="${c.face ? '' : 'off'}"><header><h2>Angolazioni</h2><span class="soft small">${done} di ${VIEWS.length} approvate</span></header>
+  <section id="s-viste" class="${c.face ? '' : 'off'}"><header><h2>Angolazioni</h2><span class="soft small">${done} di ${VIEWS.length} approvate</span></header>
     <p class="soft small">Più viste approvi, più il personaggio resta uguale nei video. Le prime quattro sono le più utili.</p>
     <div class="film">${VIEWS.map(([k, t]) => { const l = jobsOf('character', id, k), last = l[0]; return views[k] ? shot('view', k, media(views[k]), t, 'Approvata', true) : last ? (running(last) ? jobShot(last) : shot('view', k, last.status === 'failed' ? '<span class="fill">Non riuscita</span>' : media(last.results[0]), t, 'Da approvare')) : shot('view', k, '<span class="fill">Da creare</span>', t, '', false, 'new'); }).join('')}</div>
     <button data-act="allViews" ${c.face && VIEWS.some(([k]) => !views[k] && !jobsOf('character', id, k).length) ? '' : 'disabled'}>Crea quelle mancanti</button>
   </section>
-  <section><header><h2>Voce</h2></header>${keyNote('elevenlabs')}
+  <section id="s-voce"><header><h2>Voce</h2></header>${keyNote('elevenlabs')}
     <p>${c.voice ? `Voce abbinata: <b>${esc(c.voice.name)}</b>` : 'Nessuna voce abbinata.'}</p>
     <div class="row"><button class="alt" data-act="voices" ${S.keys.elevenlabs ? '' : 'disabled'}>${c.voice ? 'Cambia voce' : 'Scegli una voce'}</button><button class="alt" data-act="designVoice" ${S.keys.elevenlabs ? '' : 'disabled'}>Creane una nuova</button></div>
     ${c.voice && S.keys.elevenlabs ? `<label for="try">Prova una frase</label><textarea id="try" data-f="tryText" style="min-height:70px">${esc(c.tryText || 'Ciao! Oggi ti faccio vedere un capo che mi piace davvero tanto.')}</textarea><button class="alt" data-act="tryVoice" style="margin-top:8px">Ascolta</button>${c.tryAudio ? `<audio controls src="${esc(S.urls[c.tryAudio])}"></audio>` : ''}` : ''}
   </section>
-  <section><header><h2>Salva con un nome</h2></header>
+  <section id="s-nome"><header><h2>Salva con un nome</h2></header>
     <label for="name">Nome del personaggio</label><input id="name" data-f="name" value="${esc(c.name)}" maxlength="40" placeholder="Sofia">
     <div class="row" style="margin-top:14px"><button data-act="confirmChar">${c.ok ? 'Riapri la costruzione' : 'Conferma personaggio'}</button><button class="alt" data-act="dupChar">Duplica</button><button class="text danger" data-act="delete" data-arg="character">Elimina</button></div>
-  </section>`;
+  </section></div><div class="portrait shot"><span class="ph">${c.face ? media(c.views?.primo_piano || c.face) : '<span class="fill">Qui apparirà il volto scelto</span>'}</span><b>${esc(c.name || 'Senza nome')}</b><small>${c.voice ? 'Voce: ' + esc(c.voice.name) : 'Ancora senza voce'}</small></div></div>`;
 }
 
 /* ---------- merce ---------- */
@@ -173,7 +186,7 @@ function vItems() {
 }
 function vItem(id) {
   const c = D('item', id); if (!c) return go('#merce');
-  view.innerHTML = `<a href="#merce" class="small">Tutta la merce</a><h1>${esc(c.name || 'Nuovo articolo')}</h1>
+  view.innerHTML = `<a href="#merce" class="back">Tutta la merce</a><h1>${esc(c.name || 'Nuovo articolo')}</h1>
   <label for="iname">Nome</label><input id="iname" data-f="name" value="${esc(c.name)}" maxlength="60" placeholder="Giacca in lana nera">
   <label for="icat">Categoria</label><select id="icat" data-f="cat">${opt([['', 'Scegli'], ...CATS], c.cat)}</select>
   <label for="inote">Dettagli da rispettare</label><textarea id="inote" data-f="note" style="min-height:70px" placeholder="Bottoni dorati, logo piccolo sul petto a sinistra">${esc(c.note)}</textarea>
@@ -185,13 +198,13 @@ function vItem(id) {
 /* ---------- crea ---------- */
 function vCreateList() {
   const all = Object.values(S.docs.content).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<h1>Crea</h1><p class="soft">Scegli il personaggio, aggiungi la merce, descrivi la scena.</p><button data-act="newContent">Nuovo contenuto</button>
+  view.innerHTML = `<h1>Crea</h1><p class="soft">Scegli il personaggio, aggiungi la merce, descrivi la scena.</p><button class="go" data-act="newContent">Nuovo contenuto</button>
   <div class="film">${all.map(d => { const j = jobsOf('content', d.id).find(x => x.results.length), n = (d.data.items || []).map(i => D('item', i)?.name).filter(Boolean).join(', '); return shot('go', '#contenuto-' + d.id, j ? media(j.results[0]) : '<span class="fill">Bozza</span>', n || d.data.desc || 'Bozza', D('character', d.data.character)?.name || ''); }).join('') || '<p>Ancora nessun contenuto.</p>'}</div>`;
 }
 function vContent(id) {
   const c = D('content', id); if (!c) return go('#crea');
   const chars = Object.values(S.docs.character).filter(d => d.data.face).sort((a, b) => !!b.data.ok - !!a.data.ok), items = Object.values(S.docs.item).filter(d => d.data.photos?.length), video = c.type === 'video', ch = D('character', c.character), jobs = jobsOf('content', id), ready = c.character && c.items?.length && (c.desc || '').trim();
-  view.innerHTML = `<a href="#crea" class="small">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
+  view.innerHTML = `<a href="#crea" class="back">Tutti i contenuti</a><h1>Nuovo contenuto</h1>
   <section><header><h2>Chi</h2></header><div class="list">${chars.map(d => `<button class="pick" data-act="pickChar" data-arg="${d.id}" aria-pressed="${c.character === d.id}"><img src="${esc(S.urls[d.data.face])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${d.data.ok ? 'Pronto' : 'In costruzione'}${d.data.voice ? ', con voce' : ''}</span></button>`).join('') || '<p>Serve prima un personaggio con un volto scelto.</p><a class="button alt" href="#personaggi">Vai ai personaggi</a>'}</div></section>
   <section><header><h2>Con cosa</h2></header><div class="list">${items.map(d => `<button class="pick" data-act="pickItem" data-arg="${d.id}" aria-pressed="${!!c.items?.includes(d.id)}"><img src="${esc(S.urls[d.data.photos[0]])}" alt=""><span><b>${esc(d.data.name || 'Senza nome')}</b>${esc(d.data.cat || '')}</span></button>`).join('')}</div><button class="alt" data-act="newItem">Carica nuova merce</button></section>
   <section><header><h2>Che contenuto</h2></header>
@@ -211,7 +224,7 @@ function vContent(id) {
     <label for="final">Prompt che verrà usato</label><textarea id="final" data-f="final" placeholder="Scegli una variante, oppure scrivi qui">${esc(c.final)}</textarea>
     <button class="text" data-act="useMine">Usa la mia descrizione così com'è</button>
   </section>
-  <section class="${ready ? '' : 'off'}"><header><h2>Genera</h2></header><button class="wide" data-act="launch" ${ready && (S.keys.higgsfield || (S.keys.openai && !video)) ? '' : 'disabled'}>Vedi il costo e genera</button>
+  <section class="${ready ? '' : 'off'}"><header><h2>Genera</h2></header><button class="wide go" data-act="launch" ${ready && (S.keys.higgsfield || (S.keys.openai && !video)) ? '' : 'disabled'}>Vedi il costo e genera</button>
     ${jobs.length ? `<div class="film">${jobs.map(j => jobShot(j)).join('')}</div>` : ''}
     <div class="row" style="margin-top:12px"><button class="alt" data-act="dupContent">Duplica per cambiare qualcosa</button><button class="text danger" data-act="delete" data-arg="content">Elimina</button></div></section>`;
 }
@@ -239,7 +252,7 @@ function vSettings() {
 }
 function vLock(msg) {
   $('#tabs').hidden = true;
-  view.innerHTML = `<h1>Studio modelli</h1><p class="soft">Inserisci il tuo codice di accesso.</p><form id="lock"><label for="code">Codice</label><input id="code" type="password" autocomplete="current-password" required><p class="err small" role="alert">${esc(msg || '')}</p><button class="wide">Entra</button></form>`;
+  view.innerHTML = `<div class="set lock">${SCENE}<span class="brand">Model Studio</span><form id="lock"><label for="code">Codice di accesso</label><input id="code" type="password" autocomplete="current-password" required><p class="err small" role="alert">${esc(msg || '')}</p><button class="wide go">Entra</button></form></div>`;
 }
 
 /* ---------- navigazione ---------- */
@@ -308,6 +321,7 @@ async function shrink(file) {
 
 /* ---------- azioni ---------- */
 const A = {
+  jump: a => document.getElementById(a)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
   go: h => go(h), yes: () => answer?.(true), no: () => answer?.(false), close,
   newChar: () => go('#personaggio-' + create('character', { mode: 'guidato', answers: {}, views: {} })),
   newItem: () => { const from = cur.kind === 'content' ? cur.id : null; go('#articolo-' + create('item', { photos: [], from })); },
@@ -377,7 +391,7 @@ const A = {
   launch() { const c = D('content', cur.id); if (!(c.final || '').trim()) return toast('Scegli una variante, oppure usa la tua descrizione.'); if (c.type === 'video' && c.speech?.trim() && !c.audio) toast('Hai scritto una battuta ma non hai creato la voce: il video sarà muto.'); return launch([{ slot: 'risultato', job: contentJob(c).job }], 'content', cur.id, c.type === 'video' ? 'Genera il video' : 'Genera la foto'); },
   open(arg) { const [jid, p] = arg.split('|'), j = S.jobs[jid], u = S.urls[p]; open(`${/mp4$/.test(p) ? `<video src="${esc(u)}" controls autoplay playsinline loop></video>` : `<img src="${esc(u)}" alt="">`}<div class="row"><button data-act="download" data-arg="${esc(p)}">Scarica</button>${cur.kind === 'content' ? '' : `<button class="alt" data-act="toContent" data-arg="${j.target_id}">Apri il contenuto</button>`}<button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button></div><p class="small soft" style="margin-top:10px">${esc(nameOf(j.provider === 'openai' ? 'openai' : j.model))}, ${usd(j.cost_usd)}. Se lo pubblichi, segnala che è fatto con l'AI.</p><details><summary>Prompt usato</summary><p class="small" style="white-space:pre-wrap">${esc(j.params.prompt)}</p></details>`); },
   toContent(id) { close(); D('content', id) ? go('#contenuto-' + id) : toast('Il contenuto è stato eliminato.'); },
-  async download(p) { const b = await (await fetch(S.urls[p])).blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'studio-' + p.split('/').pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
+  async download(p) { const b = await (await fetch(S.urls[p])).blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'model-studio-' + p.split('/').pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
   failed(id) { open(`<h2>Non riuscita</h2><p style="margin-top:8px">${esc(S.jobs[id].error)}</p><div class="row"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${id}">Togli</button></div>`); },
   async delJob(id) { const j = S.jobs[id]; if (j.results.length && !await ask('Eliminare questo risultato?', 'Il file viene cancellato e non si può recuperare.', 'Elimina')) return; await api('remove_result', { id }); j.slot = 'eliminato'; j.results = []; close(); route(); },
   async engines() { toast('Chiedo a Higgsfield…'); await checkEngines(); route(); const n = set().engines.filter(e => e.ok).length; toast(n ? n + ' motori disponibili.' : 'Nessun motore ha risposto: controlla chiave e saldo.'); },
@@ -386,7 +400,7 @@ const A = {
 };
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
-  const f = A[b.dataset.act]; if (!f) return;
+  const f = A[b.dataset.act]; if (!f) return; if (b.tagName === 'A') e.preventDefault();
   const slow = f.constructor.name === 'AsyncFunction' && !['yes', 'no'].includes(b.dataset.act); if (slow) b.disabled = true;
   try { await f(b.dataset.arg); } catch (err) { if (sheet.open) close(); toast(err.message); if (err.code === 'locked') vLock(err.message); } finally { if (slow && b.isConnected) b.disabled = false; }
 });
@@ -420,7 +434,7 @@ async function start() {
   if (!store.get('code')) return vLock();
   try { await boot(); } catch (e) {
     if (e.code === 'locked' || e.code === 'setup') { if (e.code === 'locked') store.set('code', null); return vLock(e.message); }
-    view.innerHTML = `<h1>Studio modelli</h1><p>${esc(e.message)}</p><button onclick="location.reload()">Riprova</button>`;
+    view.innerHTML = `<h1>Model Studio</h1><p>${esc(e.message)}</p><button onclick="location.reload()">Riprova</button>`;
   }
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

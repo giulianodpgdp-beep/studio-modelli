@@ -1,4 +1,4 @@
-# Studio modelli
+# Model Studio
 
 App personale: crea personaggi, abbina una voce e genera foto e video con la merce.
 
