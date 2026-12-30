@@ -44,11 +44,29 @@ async function flush(key) {
 addEventListener('online', () => Object.keys(pending).forEach(flush));
 function create(kind, data) { const id = uid(); S.docs[kind][id] = { id, kind, data, created_at: new Date().toISOString() }; save(kind, id, true); return id; }
 
-async function loadUrls(paths) {
-  const miss = [...new Set(paths.filter(p => p && !S.urls[p]))];
+// I link delle foto durano 24 ore: se la pagina resta aperta a lungo si rinnovano da soli
+const URL_LIFE = 20 * 36e5;
+async function loadUrls(paths, force) {
+  S.urlAt ||= {};
+  const old = p => !S.urls[p] || Date.now() - (S.urlAt[p] || 0) > URL_LIFE, miss = [...new Set(paths.filter(p => p && (force || old(p))))];
   if (!miss.length) return;
-  const r = await api('urls', { paths: miss }); Object.assign(S.urls, r.urls);
+  const r = await api('urls', { paths: miss }); Object.assign(S.urls, r.urls); for (const p in r.urls) S.urlAt[p] = Date.now();
 }
+async function fileOf(p) {
+  await loadUrls([p]); let r = await fetch(S.urls[p]);
+  if (!r.ok) { await loadUrls([p], true); r = await fetch(S.urls[p]); }
+  if (!r.ok) throw new Error('Non riesco ad aprire una foto di riferimento. Ricarica la pagina e riprova.');
+  return r;
+}
+let renewing = false;
+async function renewUrls() {
+  if (document.hidden || renewing || !S.urls) return;
+  const was = { ...S.urls }, due = Object.keys(was).filter(p => Date.now() - (S.urlAt?.[p] || 0) > URL_LIFE); if (!due.length) return;
+  renewing = true;
+  try { await loadUrls(due); const now = new Map(due.map(p => [was[p], S.urls[p]])); document.querySelectorAll('img[src],video[src],audio[src],source[src]').forEach(e => { const u = now.get(e.getAttribute('src')); if (u) e.setAttribute('src', u); }); } catch { /* riprova al prossimo ritorno */ }
+  renewing = false;
+}
+document.addEventListener('visibilitychange', renewUrls); addEventListener('focus', renewUrls); setInterval(renewUrls, 6e5);
 const pathsIn = o => (JSON.stringify(o).match(/(?:character|item|content|scene)\/[a-z0-9-]+\/[a-z0-9-]+\.(?:jpg|png|webp|mp4|wav)/g) || []);
 async function boot() {
   const r = await api('init');
@@ -237,7 +255,7 @@ const optTodo = id => (D('item', id).photos || []).filter(p => !D('item', id).op
 const optWait = id => (D('item', id).photos || []).filter(p => optNew(id, p));
 const RATIOS = { '9:16': 9 / 16, '3:4': 3 / 4, '1:1': 1, '4:3': 4 / 3, '16:9': 16 / 9 };
 async function optJob(it, p, extra) {
-  await loadUrls([p]); const i = await createImageBitmap(await (await fetch(S.urls[p])).blob()), ar = i.width / i.height, x = slotsOf(it).find(v => v[0] === it.tags?.[p]), near = ['dettaglio', 'tessuto', 'suola'].includes(x?.[0]), worn = x?.[0] === 'indossato';
+  await loadUrls([p]); const i = await createImageBitmap(await (await fileOf(p)).blob()), ar = i.width / i.height, x = slotsOf(it).find(v => v[0] === it.tags?.[p]), near = ['dettaglio', 'tessuto', 'suola'].includes(x?.[0]), worn = x?.[0] === 'indossato';
   return { ...jobBase('image'), refs: [p], aspect: Object.keys(RATIOS).sort((a, b) => Math.abs(Math.log(ar / RATIOS[a])) - Math.abs(Math.log(ar / RATIOS[b])))[0], prompt: `Ritocca questa fotografia di un prodotto vero in vendita${it.name ? ` ("${it.name.trim()}"${it.cat ? ', ' + it.cat.toLowerCase() : ''})` : ''}. Il prodotto deve restare identico: stessa forma, taglio, lunghezza e proporzioni, stesso colore, stesso tessuto e trama, stesse cuciture, bottoni, zip, tasche, etichette, stampe, loghi e scritte, tutti nella stessa posizione. Non aggiungere, non togliere e non inventare niente; se un dettaglio non si vede, lascialo com'è. Mantieni lo stesso lato e la stessa inquadratura${x ? ` (${x[1].toLowerCase()})` : ''}. Migliora solo la fotografia: sfondo uniforme grigio chiarissimo, luce da studio morbida e uniforme, colore fedele senza dominanti, nitidezza, linee dritte${near ? ', dettaglio a fuoco che riempie la foto come nell\'originale' : ', prodotto centrato e intero con un po\' di margine, ombra leggera a terra'}. Togli pieghe da imballo, pelucchi, polvere, riflessi e oggetti intorno${worn ? '. Chi lo indossa resta com\'è, dal collo in giù, senza viso' : ', compresi gruccia e mani se si vedono'}.${it.note ? ' Dettagli da rispettare: ' + it.note + '.' : ''} Risultato: una sola fotografia realistica da catalogo, senza testo.${extra ? ' ' + extra : ''}` };
 }
 function itPhotos(it) { const o = slotsOf(it).map(x => x[0]), at = p => { const i = o.indexOf(it.tags?.[p]); return i < 0 ? 99 : i; }; return [...(it.photos || [])].sort((a, b) => at(a) - at(b)).map(p => ({ path: it.opt?.[p] || p, orig: p, slot: slotsOf(it).find(x => x[0] === it.tags?.[p]) })); }
@@ -551,7 +569,7 @@ let G = null;
 const phone = matchMedia('(pointer:coarse)').matches;
 /* Le foto di riferimento in un'immagine sola, a riquadri numerati: così basta incollarla una volta */
 async function refSheet(paths) {
-  const im = await Promise.all(paths.map(async p => createImageBitmap(await (await fetch(S.urls[p])).blob()))), n = im.length, cv = document.createElement('canvas'), x = cv.getContext('2d');
+  const im = await Promise.all(paths.map(async p => createImageBitmap(await (await fileOf(p)).blob()))), n = im.length, cv = document.createElement('canvas'), x = cv.getContext('2d');
   if (n === 1) { cv.width = im[0].width; cv.height = im[0].height; x.drawImage(im[0], 0, 0); return cv; }
   const cols = n < 4 ? n : Math.ceil(n / 2), h = n < 4 ? 1280 : 1000, gap = 16, rows = []; for (let i = 0; i < n; i += cols) rows.push(im.slice(i, i + cols));
   const w = i => Math.round(i.width * h / i.height), wide = l => l.reduce((t, i) => t + w(i) + gap, gap);
@@ -751,7 +769,7 @@ const A = {
     const area = { volto: [.2, 0, .6, .45], fronte: [.3, 0, .4, .25] };
     const images = await Promise.all(list.map(async x => {
       const a = area[x.key]; if (!a) return x;
-      const i = await createImageBitmap(await (await fetch(S.urls[x.path])).blob()), cv = document.createElement('canvas'), k = 900 / (a[2] * i.width); cv.width = 900; cv.height = Math.round(a[3] * i.height * k);
+      const i = await createImageBitmap(await (await fileOf(x.path)).blob()), cv = document.createElement('canvas'), k = 900 / (a[2] * i.width); cv.width = 900; cv.height = Math.round(a[3] * i.height * k);
       cv.getContext('2d').drawImage(i, a[0] * i.width, a[1] * i.height, a[2] * i.width, a[3] * i.height, 0, 0, cv.width, cv.height);
       return { ...x, zoom: cv.toDataURL('image/jpeg', .88).split(',')[1] };
     }));
@@ -789,7 +807,7 @@ const A = {
     const text = w.slice(0, n).map(x => x[0]).join(' '), to = w[n] ? (w[n - 1][2] + w[n][1]) / 2 : w[n - 1][2] + .15;
     const ref = await voiceFeat(await (await fetch(s.preview)).arrayBuffer(), Math.max(0, w[0][1] - .05), to), M = 'eleven_multilingual_v2', st = s.settings || {};
     const own = { model: M, stability: st.stability ?? .5, similarity_boost: st.similarity_boost ?? .75, style: st.style ?? 0, speed: st.speed ?? 1 }, tries = [own, { ...own, stability: Math.min(1, own.stability + .25) }, { ...own, similarity_boost: 1 }, { model: 'eleven_v4', stability: .5, similarity_boost: .9 }], out = [];
-    const make = async x => { const r = await api('tts', { kind: 'character', id, voice: v.id, model: x.model, settings: x, seed: v.seed ?? 7, text }); await loadUrls([r.path]); const f = await voiceFeat(await (await fetch(S.urls[r.path])).arrayBuffer()); out.push({ ...x, path: r.path, f, d: voiceDist(ref, f) }); };
+    const make = async x => { const r = await api('tts', { kind: 'character', id, voice: v.id, model: x.model, settings: x, seed: v.seed ?? 7, text }); await loadUrls([r.path]); const f = await voiceFeat(await (await fileOf(r.path)).arrayBuffer()); out.push({ ...x, path: r.path, f, d: voiceDist(ref, f) }); };
     for (const [i, x] of tries.entries()) { say(`Rifaccio la stessa frase: prova ${i + 1} di ${tries.length + 1}…`); try { await make(x); } catch (e) { if (!out.length && i === tries.length - 1) throw e; } }
     out.sort((a, b) => a.d.tot - b.d.tot);
     const best = out[0], sp = Math.min(1.2, Math.max(.7, (best.speed || 1) * best.f.sec / ref.sec)); // i tempi si correggono con la velocità
@@ -861,7 +879,7 @@ const A = {
     return launch([{ slot: 'risultato', job: contentJob(c).job }], 'content', id, video ? 'Genera il video' : 'Genera la foto', video && c.audio ? `<label>La voce che entra nel video</label><audio controls src="${esc(S.urls[c.audio])}"></audio>` : ''); },
   open(arg) { const [jid, p] = arg.split('|'), j = S.jobs[jid], u = S.urls[p]; open(`${/mp4$/.test(p) ? `<video src="${esc(u)}" controls autoplay playsinline loop></video>` : `<img src="${esc(u)}" alt="">`}<div class="row"><button data-act="download" data-arg="${esc(p)}">Scarica</button>${cur.kind === 'content' ? '' : `<button class="alt" data-act="toContent" data-arg="${j.target_id}">Apri il contenuto</button>`}<button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button></div><p class="small soft" style="margin-top:10px">${esc(nameOf(j.provider === 'openai' ? 'openai' : j.model))}, ${usd(j.cost_usd)}. Se lo pubblichi, segnala che è fatto con l'AI.</p><details><summary>Prompt usato</summary><p class="small" style="white-space:pre-wrap">${esc(j.params.prompt)}</p></details>`); },
   toContent(id) { close(); D('content', id) ? go('#contenuto-' + id) : toast('Il contenuto è stato eliminato.'); },
-  async download(p) { const b = await (await fetch(S.urls[p])).blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'model-studio-' + p.split('/').pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
+  async download(p) { const b = await (await fileOf(p)).blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'model-studio-' + p.split('/').pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
   failed(id) { open(`<h2>Non riuscita</h2><p style="margin-top:8px">${esc(S.jobs[id].error)}</p><div class="row"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${id}">Togli</button></div>`); },
   async delJob(id) { const j = S.jobs[id]; if (j.results.length && !await ask('Eliminare questo risultato?', 'Il file viene cancellato e non si può recuperare.', 'Elimina')) return; await api('remove_result', { id }); j.slot = 'eliminato'; j.results = []; close(); route(); },
   moreCosts() { costAll = !costAll; $('#costs').innerHTML = vCosts(); },
