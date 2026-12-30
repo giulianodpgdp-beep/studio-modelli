@@ -100,7 +100,7 @@ export function shopify({ env, fail, file, mime, job, patch, signed, claude, wai
 
   async function gql(query: string, variables: Record<string, unknown> = {}, again = true): Promise<any> {
     const r = await fetch(`${base()}/admin/api/${VERSION}/graphql.json`, {
-      method: "POST", headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": await access() }, body: JSON.stringify({ query, variables }),
+      method: "POST", headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": await access(), "Accept-Language": "it" }, body: JSON.stringify({ query, variables }),
     });
     if (r.status === 401 && again) { await access(true); return gql(query, variables, false); }
     const b: any = await r.json().catch(() => ({}));
@@ -258,7 +258,7 @@ export function shopify({ env, fail, file, mime, job, patch, signed, claude, wai
       const { view } = await card(b.product), refs = (Array.isArray(b.refs) ? b.refs : []).slice(0, 3), urls = await signed(refs), photos = view.media.slice(0, 6);
       const own = refs.map((x: string) => urls[x]).filter(Boolean), pics = [...own, ...photos.map((m: any) => m.url + (m.url.includes("?") ? "&" : "?") + "width=800")];
       const roots = BRANCH[b.cat] || Object.values(BRANCH).flat(), tax = await gql(`{taxonomy{${roots.map((x, i) => `r${i}:categories(first:100,descendantsOf:"${TAX}${x}"){nodes{id name}}`).join(" ")}}}`).catch(() => null);
-      const cats: any[] = tax ? roots.flatMap((_, i) => tax.taxonomy["r" + i].nodes).filter((x: any) => !/neonat|bambin/i.test(x.name)) : [], names: Record<string, string> = { "aa-1-10-2": "Cappotti e giacche", "aa-1-4": "Abiti", "aa-1-9": "Monopezzi", "aa-1-15": "Gonne", "aa-1-16": "Gonne pantalone", "aa-1-12": "Pantaloni", "aa-1-14": "Pantaloncini", "aa-1-13": "Indumenti superiori", "aa-8": "Scarpe", "aa-5": "Borsette, portafogli e custodie" };
+      const cats: any[] = tax ? roots.flatMap((_, i) => tax.taxonomy["r" + i].nodes).filter((x: any) => !/neonat|bambin|baby|toddler|infant|kids|children/i.test(x.name)) : [], names: Record<string, string> = { "aa-1-10-2": "Cappotti e giacche", "aa-1-4": "Abiti", "aa-1-9": "Monopezzi", "aa-1-15": "Gonne", "aa-1-16": "Gonne pantalone", "aa-1-12": "Pantaloni", "aa-1-14": "Pantaloncini", "aa-1-13": "Indumenti superiori", "aa-8": "Scarpe", "aa-5": "Borsette, portafogli e custodie" };
       for (const x of roots) if (names[x]) cats.unshift({ id: TAX + x, name: names[x] });
       const f = b.facts || {}, fact = (k: string, l: string) => String(f[k] || "").trim() ? `${l}: ${String(f[k]).trim().slice(0, 600)}` : "";
       const say = [`Prodotto: ${String(b.title || view.title).slice(0, 200)}`, `Categoria nell'app: ${String(b.cat || view.type || "non indicata").slice(0, 60)}`, fact("comp", "Composizione"), fact("fit", "Vestibilità"), fact("care", "Lavaggio"), f.made ? `Prodotto in: ${country(String(f.made).slice(0, 2))}` : "", `Altre informazioni date dal negozio: ${String(b.notes || "").trim().slice(0, 2000) || "nessuna"}`,
