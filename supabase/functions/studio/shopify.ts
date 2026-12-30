@@ -1,4 +1,4 @@
-// Collegamento con il negozio Shopify: solo prodotti e file. Prezzi, ordini e clienti non vengono mai toccati.
+// Collegamento con il negozio Shopify: solo prodotti e file. Ordini e clienti non vengono mai toccati; i prezzi cambiano solo se li scrive l'utente nella scheda.
 // Servono i Secrets SHOPIFY_CLIENT_ID e SHOPIFY_CLIENT_SECRET (app privata del negozio); SHOPIFY_SHOP è facoltativo.
 type Deps = {
   env: (k: string) => string;
@@ -8,11 +8,41 @@ type Deps = {
   job: (id: string) => Promise<any>;
   patch: (id: string, p: Record<string, unknown>) => Promise<unknown>;
   wait?: (ms: number) => Promise<void>;
+  signed: (paths: string[]) => Promise<Record<string, string>>;
+  claude: (b: any, kind: string, schema: any, system: string, messages: any[], valid: (o: any) => boolean, what: string, effort?: string) => Promise<{ out: any; usd: number }>;
 };
 const VERSION = "2026-10";
 const GID = /^gid:\/\/shopify\/Product\/\d+$/;
 
-export function shopify({ env, fail, file, mime, job, patch, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }: Deps) {
+// La descrizione si scrive come testo semplice: paragrafi, a capo ed elenchi con il trattino
+export function toText(html: string) {
+  const t = String(html || "").replace(/\r?\n/g, " ").replace(/<li[^>]*>\s*/gi, "\n- ").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|h\d|ul|ol)>/gi, "\n\n").replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&rsquo;/g, "'").replace(/&amp;/g, "&");
+  return t.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+export function toHtml(text: string) {
+  const e = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"), out: string[] = [];
+  for (const block of String(text || "").replace(/\r/g, "").split(/\n\s*\n/)) {
+    let par: string[] = [], li: string[] = [];
+    const flush = () => { if (par.length) out.push(`<p>${par.join("<br>")}</p>`); if (li.length) out.push(`<ul>${li.map((x) => `<li>${x}</li>`).join("")}</ul>`); par = []; li = []; };
+    for (const line of block.split("\n").map((x) => x.trim()).filter(Boolean)) { const m = line.match(/^[-•]\s+(.+)/); if (m ? par.length : li.length) flush(); m ? li.push(e(m[1])) : par.push(e(line)); }
+    flush();
+  }
+  return out.join("");
+}
+const WRITE = {
+  type: "object", required: ["descrizione", "categoria", "titolo_google", "descrizione_google", "mancano"],
+  properties: {
+    descrizione: { type: "string", description: "Testo semplice, senza HTML. Uno o due paragrafi brevi, poi un elenco di 3-5 righe che iniziano con '- '" },
+    categoria: { type: "string", description: "Una o due parole al plurale, per esempio Cappotti, Scarpe, Borse" },
+    titolo_google: { type: "string", description: "Massimo 60 caratteri, con il nome del prodotto e Ginger Club" },
+    descrizione_google: { type: "string", description: "Tra 110 e 155 caratteri" },
+    mancano: { type: "array", items: { type: "string", description: "Poche parole" }, description: "Informazioni utili a chi compra che non sono state fornite, le più importanti prima, massimo 4" },
+  },
+};
+const SIZE = /^[\p{L}\p{N}][\p{L}\p{N} .,\/+-]{0,19}$/u;
+
+export function shopify({ env, fail, file, mime, job, patch, signed, claude, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }: Deps) {
   const shop = () => (env("SHOPIFY_SHOP") || "vbpu-0kq9aw-cn").replace(/^https?:\/\//, "").replace(/\.myshopify\.com.*$/, "");
   const base = () => env("SHOPIFY_BASE") || `https://${shop()}.myshopify.com`;
   const ready = () => !!(env("SHOPIFY_CLIENT_ID") && env("SHOPIFY_CLIENT_SECRET"));
@@ -83,8 +113,58 @@ export function shopify({ env, fail, file, mime, job, patch, wait = (ms) => new 
     return { failed: files.filter((x) => x.fileStatus === "FAILED").length, reason: files.flatMap((x) => x.fileErrors || [])[0]?.message || "", waiting: ids.length - files.filter((x) => ["READY", "FAILED"].includes(x.fileStatus)).length };
   }
 
+  const CARD = "id title status descriptionHtml productType tags seo{title description} options{id name optionValues{id name}} variants(first:100){nodes{id price selectedOptions{name value}}} media(first:4){nodes{preview{image{url}}}}";
+  async function card(id: string) {
+    if (!GID.test(id || "")) throw fail("bad", "Scegli il prodotto.");
+    const p = (await gql(`query($id:ID!){product(id:$id){${CARD}}}`, { id })).product;
+    if (!p) throw fail("shop", "Questo prodotto non c'è più su Shopify.", 404);
+    const v = p.variants.nodes, bare = v.length === 1 && p.options[0]?.name === "Title", one = p.options.length === 1 && v.length < 100, prices = [...new Set(v.map((x: any) => Number(x.price)))];
+    return { p, view: {
+      id: p.id, title: p.title, status: p.status, url: admin("/products/" + p.id.split("/").pop()), images: p.media.nodes.map((m: any) => m.preview?.image?.url).filter(Boolean),
+      text: toText(p.descriptionHtml), rich: /<(?!\/?(p|br|ul|li|div|span|strong|b|em)\b)[a-z]/i.test(p.descriptionHtml || ""),
+      type: p.productType || "", seoTitle: p.seo?.title || "", seoDesc: p.seo?.description || "",
+      version: p.tags.includes("night") === p.tags.includes("standard") ? "" : p.tags.includes("night") ? "night" : "standard",
+      simple: one, bare, option: bare ? "Taglia" : p.options[0]?.name, sizes: bare || !one ? [] : p.options[0].optionValues.map((x: any) => x.name), price: prices.length === 1 && prices[0] ? prices[0] : null, mixed: prices.length > 1,
+    } };
+  }
+
   return {
     ready,
+    async card(b: any) { return { card: (await card(b.product)).view }; },
+    // Si mandano a Shopify solo i campi cambiati, ricalcolati sulla scheda com'è in quel momento
+    async card_save(b: any) {
+      const c = b.changes || {}, { p, view } = await card(b.product), has = (k: string) => Object.hasOwn(c, k), str = (k: string, n: number) => String(c[k] ?? "").trim().slice(0, n), input: any = {};
+      if (has("title")) { if (!str("title", 200)) throw fail("bad", "Il nome non può essere vuoto."); input.title = str("title", 200); }
+      if (has("text")) input.descriptionHtml = toHtml(str("text", 8000));
+      if (has("type")) input.productType = str("type", 80);
+      if (has("seoTitle") || has("seoDesc")) input.seo = { title: has("seoTitle") ? str("seoTitle", 70) : view.seoTitle, description: has("seoDesc") ? str("seoDesc", 320) : view.seoDesc };
+      if (has("version")) input.tags = [...p.tags.filter((t: string) => !["night", "standard"].includes(t)), ...(["night", "standard"].includes(c.version) ? [c.version] : [])];
+      if (has("price") || has("sizes")) {
+        if (!view.simple) throw fail("bad", "Questo prodotto ha più opzioni, per esempio colore e taglia: prezzo e taglie si cambiano su Shopify.");
+        const price = has("price") ? Number(c.price) : null;
+        if (price !== null && !(price > 0 && price < 100000)) throw fail("bad", "Scrivi un prezzo maggiore di zero, per esempio 189,00.");
+        const sizes: string[] = has("sizes") ? (Array.isArray(c.sizes) ? c.sizes : []).map((x: any) => String(x).trim()) : view.sizes;
+        if (sizes.length > 60 || sizes.some((x) => !SIZE.test(x)) || new Set(sizes.map((x) => x.toLowerCase())).size !== sizes.length) throw fail("bad", "Controlla le taglie: vanno separate da una virgola, senza doppioni.");
+        const now = p.variants.nodes, base = price ?? Math.max(...now.map((x: any) => Number(x.price))), option = sizes.length ? view.option : "Title", names = sizes.length ? sizes : ["Default Title"];
+        input.productOptions = [{ name: option, values: names.map((name) => ({ name })) }];
+        input.variants = names.map((name) => {
+          const old = now.find((x: any) => x.selectedOptions[0]?.name === option && x.selectedOptions[0].value.toLowerCase() === name.toLowerCase());
+          return { ...(old ? { id: old.id } : {}), optionValues: [{ optionName: option, name }], price: (price ?? (old ? Number(old.price) : base)).toFixed(2) };
+        });
+      }
+      if (!Object.keys(input).length) throw fail("bad", "Non c'è niente da salvare.");
+      const d = await gql("mutation($id:ID!,$input:ProductSetInput!){productSet(identifier:{id:$id},input:$input,synchronous:true){product{id} userErrors{message}}}", { id: p.id, input });
+      check(d.productSet.userErrors);
+      return { card: (await card(p.id)).view };
+    },
+    async card_write(b: any) {
+      const { view } = await card(b.product), refs = (Array.isArray(b.refs) ? b.refs : []).slice(0, 4), urls = await signed(refs);
+      const pics = [...refs.map((x: string) => urls[x]).filter(Boolean), ...view.images.slice(0, refs.length ? 2 : 4).map((u: string) => u + (u.includes("?") ? "&" : "?") + "width=1000")];
+      const say = [`Prodotto: ${String(b.title || view.title).slice(0, 200)}`, `Categoria attuale: ${view.type || String(b.cat || "").slice(0, 60) || "non indicata"}`, `Informazioni date dal negozio: ${String(b.notes || "").trim().slice(0, 2000) || "nessuna"}`, refs.length ? "Le prime immagini sono foto del prodotto vero; le altre lo mostrano indossato." : "Le immagini sono quelle della scheda.", `Descrizione attuale: ${String(b.text || view.text || "").slice(0, 3000) || "vuota"}`].join("\n");
+      const { out, usd } = await claude(b, "item", WRITE, "Scrivi le schede prodotto di Ginger Club, marchio italiano di moda donna venduto online. Tono elegante, sobrio e concreto, dando del tu a chi legge quando serve. Descrivi solo quello che si vede chiaramente nelle foto (forma, collo, chiusura, tasche, lunghezza, colore) o che è scritto nelle informazioni del negozio. Non inventare e non far intuire materiale, composizione, fodera, paese di produzione, misure, vestibilità, lavaggio, prezzo, disponibilità o spedizione: se servono e non li hai, mettili in 'mancano'. Per l'abbigliamento la composizione del tessuto è obbligatoria: se non c'è, mettila per prima. Il cappotto o il capo è il protagonista: non parlare della modella, dello sfondo o degli altri vestiti che indossa. Niente superlativi vuoti, punti esclamativi, emoji o sconti. Se c'è già una descrizione, tieni i fatti che contiene.",
+        [{ role: "user", content: [...pics.map((url) => ({ type: "image", source: { type: "url", url } })), { type: "text", text: say }] }], (o) => !!o?.descrizione && typeof o.descrizione === "string", "scheda");
+      return { text: String(out.descrizione).trim(), type: String(out.categoria || "").slice(0, 80), seoTitle: String(out.titolo_google || "").slice(0, 70), seoDesc: String(out.descrizione_google || "").slice(0, 320), missing: (Array.isArray(out.mancano) ? out.mancano : []).map(String).slice(0, 4), usd };
+    },
     async products(b: any) {
       const q = String(b.q || "").replace(/[^\p{L}\p{N} -]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
       const query = ["status:active,draft,unlisted", ...q.split(/[ -]+/).filter(Boolean).map((w) => `title:*${w}*`)].join(" AND ");

@@ -269,7 +269,7 @@ function itSend(it, c, n) {
 }
 function vItems() {
   const all = Object.values(S.docs.item).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  view.innerHTML = `<h1>Prodotti</h1><p class="soft">I capi veri che il personaggio indosserà. Per ognuno ti dico quali foto allegare, poi le ottimizzi.</p>
+  view.innerHTML = `<h1>Prodotti</h1><p class="soft">I capi veri che il personaggio indosserà. Per ognuno ti dico quali foto allegare, poi le ottimizzi.</p>${S.keys.shopify ? '<div class="row"><button class="alt" data-act="shopCards">Schede del negozio Shopify</button></div>' : ''}
   <div class="film">${shot('newItem', '', '<span class="fill">Aggiungi un prodotto</span>', 'Nuovo', '', false, 'new')}${all.map(d => shot('go', '#articolo-' + d.id, itMain(d.data) ? media(itMain(d.data)) : '<span class="fill">Senza foto</span>', d.data.name || 'Senza nome', !d.data.photos?.length ? 'Foto da allegare' : itMissing(d.data).length ? (itMissing(d.data).length === 1 ? 'Manca 1 foto' : `Mancano ${itMissing(d.data).length} foto`) : d.data.cat || '')).join('')}</div>`;
 }
 function vItem(id) {
@@ -286,6 +286,7 @@ function vItem(id) {
   <section><header><h2>Quello che le foto non dicono</h2></header>
     <label for="ifit">Taglia e vestibilità</label><input id="ifit" data-f="fit" value="${esc(c.fit)}" maxlength="200" placeholder="Taglia M, morbida, lunga fino ai fianchi">
     <label for="inote">Dettagli da rispettare</label><textarea id="inote" data-f="note" style="min-height:70px" placeholder="Bottoni dorati, logo piccolo sul petto a sinistra">${esc(c.note)}</textarea></section>
+  ${S.keys.shopify ? `<section><header><h2>Nel negozio Shopify</h2></header><p class="soft small">Descrizione, prezzo, taglie e testi per Google.</p><div class="row">${shopLinks(id).slice(0, 3).map(x => `<button class="go" data-act="shopCard" data-arg="${esc(x.id)}">Scheda di ${esc(x.title)}</button>`).join('') || '<button class="alt" data-act="shopCards">Scegli il prodotto nel negozio</button>'}</div></section>` : ''}
   <section><header><h2>Ottimizza le immagini</h2>${c.photos?.length ? `<span class="soft small">${Object.keys(c.opt || {}).filter(p => c.photos.includes(p)).length} di ${c.photos.length}</span>` : ''}</header>
     <p class="soft small">Rifaccio ogni foto allegata uguale ma perfezionata: sfondo pulito, luce da studio, niente pieghe o oggetti intorno. L'originale resta sempre.</p>
     <div class="row">${waitO.length ? `<button class="go" data-act="compare" data-arg="${esc(waitO[0])}">${waitO.length === 1 ? 'Confronta la nuova' : `Confronta le ${waitO.length} nuove`}</button>` : ''}<button class="${waitO.length ? 'alt' : 'go'}" data-act="optimize" ${todoO.length ? '' : 'disabled'}>Ottimizza immagini</button>${c.from && D('content', c.from) ? `<button class="alt" data-act="useItem" ${c.photos?.length ? '' : 'disabled'}>Torna al contenuto</button>` : ''}<button class="text danger" data-act="delete" data-arg="item">Elimina prodotto</button></div>${c.photos?.length && miss.length ? `<p class="small soft" style="margin-top:12px">Mancano ancora: ${miss.map(x => x[1].toLowerCase()).join(', ')}.</p>` : ''}</section>`;
@@ -377,7 +378,7 @@ const money = n => (n && n < .1 ? n.toFixed(3) : n.toFixed(2)).replace('.', ',')
 /* A cosa è servita ogni spesa */
 function costInfo(x) {
   const t = x.target_kind, name = D(t, x.target_id)?.name, view = VIEWS.find(v => v[0] === x.slot)?.[1];
-  if (x.type === 'review') return { group: 'Testi e controlli con Claude', what: { controllo: 'Controllo delle immagini', revisione: 'Revisione del prompt', 'aiuto voce': 'Descrizione della voce', aiuto: 'Descrizione scritta insieme' }[x.slot] || (t === 'content' ? 'Testo o revisione del contenuto' : 'Testo o controllo'), name };
+  if (x.type === 'review') return { group: 'Testi e controlli con Claude', what: { controllo: 'Controllo delle immagini', revisione: 'Revisione del prompt', 'aiuto voce': 'Descrizione della voce', scheda: 'Scheda prodotto', aiuto: 'Descrizione scritta insieme' }[x.slot] || (t === 'content' ? 'Testo o revisione del contenuto' : 'Testo o controllo'), name };
   if (t === 'character') return { group: 'Personaggi', what: x.slot === 'proposta' ? 'Proposta di volto' : view || 'Immagine del personaggio', name };
   if (t === 'scene') return { group: 'Scenari', what: 'Foto dello scenario', name };
   if (t === 'item') return { group: 'Foto dei prodotti', what: 'Foto ottimizzata', name };
@@ -440,13 +441,13 @@ function shopSheet() {
   open(`<h2>Manda su Shopify</h2>${all.length > 1 ? '<label>Cosa mandare</label>' : ''}<div class="film thumbs">${all.map(([j, p]) => shot('shopPick', j.id + '|' + p, media(p), '', (j.params.shopify || []).some(x => x.path === p) ? 'già mandato' : '', P.pick.includes(j.id + '|' + p))).join('')}</div>
     <label>Dove</label>${chip('shopMode', SHOP_MODES, P.mode)}
     ${P.mode === 'existing' ? `<label for="shopq">Cerca il prodotto</label><input id="shopq" type="search" autocomplete="off" placeholder="Nome del prodotto" value="${esc(P.q)}"><div class="list" id="shoplist" style="margin-top:12px">${shopList()}</div>`
-      : P.mode === 'new' ? `<label for="shoptitle">Nome del prodotto</label><input id="shoptitle" maxlength="200" value="${esc(P.title)}"><label>In quale versione del sito</label>${chip('shopVersion', [['', 'Tutte e due'], ['standard', 'Standard'], ['night', 'Night']], P.version)}<p class="small soft">Nasce come bozza: prezzo, taglie e pubblicazione li decidi tu su Shopify.</p>`
+      : P.mode === 'new' ? `<label for="shoptitle">Nome del prodotto</label><input id="shoptitle" maxlength="200" value="${esc(P.title)}"><label>In quale versione del sito</label>${chip('shopVersion', [['', 'Tutte e due'], ['standard', 'Standard'], ['night', 'Night']], P.version)}<p class="small soft">Nasce come bozza: dopo l'invio completi qui descrizione, prezzo e taglie.</p>`
         : '<p class="small soft">Lo ritrovi su Shopify in Contenuti, File: serve per banner, pagine e home.</p>'}
     <label for="shopalt">Descrizione dell'immagine</label><input id="shopalt" maxlength="400" value="${esc(P.alt)}"><p class="small soft">La leggono Google e chi non vede le immagini.</p>
     <div class="row" style="margin-top:16px"><button class="go" data-act="shopSend">Vedi il riepilogo</button><button class="alt" data-act="close">Chiudi</button></div>`);
 }
 const SHOP_STATUS = { ACTIVE: 'online', DRAFT: 'bozza', UNLISTED: 'non in elenco' };
-const shopList = () => P.error ? `<p class="err">${esc(P.error)}</p>` : !P.list ? '<p class="soft">Cerco nel negozio…</p>' : P.list.map(p => `<button class="pick" data-act="shopProduct" data-arg="${esc(p.id)}" aria-pressed="${P.product?.id === p.id}">${p.image ? `<img src="${esc(p.image + (p.image.includes('?') ? '&' : '?') + 'width=160')}" alt="">` : ''}<span><b>${esc(p.title)}</b>${SHOP_STATUS[p.status] || ''}, ${p.media} tra foto e video</span></button>`).join('') || '<p class="soft">Nessun prodotto con questo nome.</p>';
+const shopList = () => P.error ? `<p class="err">${esc(P.error)}</p>` : !P.list ? '<p class="soft">Cerco nel negozio…</p>' : P.list.map(p => `<button class="pick" data-act="${P.card ? 'shopCard' : 'shopProduct'}" data-arg="${esc(p.id)}" aria-pressed="${P.product?.id === p.id}">${p.image ? `<img src="${esc(p.image + (p.image.includes('?') ? '&' : '?') + 'width=160')}" alt="">` : ''}<span><b>${esc(p.title)}</b>${SHOP_STATUS[p.status] || ''}, ${p.media} tra foto e video</span></button>`).join('') || '<p class="soft">Nessun prodotto con questo nome.</p>';
 async function shopSearch() {
   const me = P, q = P.q; P.error = null;
   try { const r = await api('shopify_products', { q }); if (P !== me || me.q !== q) return; me.list = r.list; } catch (e) { if (P !== me || me.q !== q) return; me.error = e.message; }
@@ -457,6 +458,47 @@ sheet.addEventListener('input', e => {
   if (e.target.id === 'shopq') { P.q = v; clearTimeout(shopT); shopT = setTimeout(shopSearch, 350); }
   if (e.target.id === 'shoptitle') P.title = v;
   if (e.target.id === 'shopalt') P.alt = v;
+});
+
+/* La scheda del prodotto su Shopify: si legge da lì, si salvano solo i campi cambiati. Le modifiche non salvate restano su questo dispositivo. */
+let F = null;
+const CARD_F = ['title', 'text', 'type', 'price', 'sizes', 'version', 'seoTitle', 'seoDesc'];
+const SIZE_SETS = ['XS, S, M, L, XL', '38, 40, 42, 44, 46, 48', '35, 36, 37, 38, 39, 40, 41'];
+const splitSizes = t => t.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+const priceText = n => n ? n.toFixed(2).replace('.', ',') : '';
+const cardForm = c => ({ title: c.title, text: c.text, type: c.type, price: priceText(c.price), sizes: c.sizes.join(', '), version: c.version, seoTitle: c.seoTitle, seoDesc: c.seoDesc });
+const cardDiff = () => { const was = cardForm(F.card); return CARD_F.filter(k => k === 'sizes' ? splitSizes(F.v.sizes).join('|') !== F.card.sizes.join('|') : k === 'price' ? F.v.price.trim() !== '' && readPrice(F.v.price) !== F.card.price : (F.v[k] || '').trim() !== (was[k] || '').trim()); };
+const readPrice = t => { const x = t.replace(/[€\s]/g, ''); return /^\d{1,5}([.,]\d{1,2})?$/.test(x) ? +x.replace(',', '.') : NaN; };
+const cardKeep = () => { const d = cardDiff(); store.set('card.' + F.card.id, d.length || F.notesTyped ? { v: Object.fromEntries(d.map(k => [k, F.v[k]])), notes: F.notesTyped ? F.notes : undefined, missing: F.missing } : null); };
+/* Prodotti del negozio in cui sono finite le foto di questo articolo */
+function shopLinks(item) {
+  const m = new Map();
+  Object.values(S.docs.content).filter(d => d.data.items?.includes(item)).forEach(d => jobsOf('content', d.id).forEach(j => (j.params.shopify || []).forEach(x => { if (x.id && (!m.has(x.id) || m.get(x.id).at < x.at)) m.set(x.id, x); })));
+  return [...m.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
+const itemOf = product => Object.keys(S.docs.item).find(i => shopLinks(i).some(x => x.id === product));
+function cardSheet(wait) {
+  const c = F.card, v = F.v, area = (id, k, label, max, h, ph = '') => `<label for="${id}">${label}</label><textarea id="${id}" data-card="${k}" maxlength="${max}" style="min-height:${h}px" placeholder="${ph}">${esc(v[k])}</textarea>`, inp = (id, k, label, max, ph = '', more = '') => `<label for="${id}">${label}</label><input id="${id}" data-card="${k}" maxlength="${max}" value="${esc(v[k])}" placeholder="${ph}" autocomplete="off" ${more}>`;
+  open(`<h2>Scheda prodotto</h2><p class="small soft" style="margin-top:6px">${c.status === 'ACTIVE' ? 'Prodotto online: quello che salvi si vede subito sul sito.' : 'Prodotto in bozza: sul sito non si vede ancora.'}</p>
+    ${F.found ? '<div class="note"><p class="small" style="margin:0 0 10px">Ho ritrovato le modifiche che non avevi salvato.</p><button class="text" data-act="cardReset">Torna alla scheda di Shopify</button></div>' : ''}
+    ${c.images.length ? `<div class="film thumbs">${c.images.map(u => `<div class="shot"><span class="ph"><img src="${esc(u + (u.includes('?') ? '&' : '?') + 'width=240')}" alt=""></span></div>`).join('')}</div>` : ''}
+    ${inp('cname', 'title', 'Nome', 200)}
+    <label for="cnotes">Cosa deve sapere Claude</label><textarea id="cnotes" style="min-height:70px" maxlength="2000" placeholder="Composizione, fodera, vestibilità, dove è prodotto">${esc(F.notes)}</textarea>
+    <div class="row" style="margin:12px 0"><button class="${v.text ? 'alt' : 'go'}" data-act="cardWrite" ${S.keys.claude && !wait ? '' : 'disabled'}>${wait ? 'Claude sta scrivendo…' : v.text ? 'Riscrivi con Claude' : 'Scrivi con Claude'}</button>${F.before ? '<button class="text" data-act="cardUndo">Rimetti i testi di prima</button>' : ''}</div>
+    ${F.missing?.length ? `<p class="note small"><b>Da aggiungere se lo sai:</b> ${esc(F.missing.join(', '))}. Scrivilo qui sopra e riscrivi, oppure correggi a mano.</p>` : ''}
+    ${area('ctext', 'text', 'Descrizione', 8000, 190)}${c.rich ? '<p class="small soft">Su Shopify questa descrizione ha titoli, link o immagini: se la cambi qui, diventa testo semplice.</p>' : ''}
+    ${inp('ctype', 'type', 'Categoria', 80, 'Cappotti')}
+    ${c.simple ? `${inp('cprice', 'price', 'Prezzo in euro', 10, c.mixed ? 'Prezzi diversi per taglia' : '189,00', 'inputmode="decimal"')}
+    ${inp('csizes', 'sizes', c.option === 'Taglia' ? 'Taglie, separate da una virgola' : esc(c.option) + ', separati da una virgola', 600, 'Vuoto se è taglia unica')}
+    ${c.option === 'Taglia' ? `<div class="chips" style="margin-top:10px">${SIZE_SETS.map(t => `<button class="alt" data-act="cardSizes" data-arg="${t}">${t.split(', ')[0]} - ${t.split(', ').at(-1)}</button>`).join('')}</div>` : ''}` : '<p class="note small">Questo prodotto ha più opzioni, per esempio colore e taglia: prezzo e taglie si cambiano su Shopify.</p>'}
+    <label>Versione del sito</label><div class="chips">${[['', 'Tutte e due'], ['standard', 'Standard'], ['night', 'Night']].map(([k, t]) => `<button class="alt" data-act="cardVersion" data-arg="${k}" aria-pressed="${v.version === k}">${t}</button>`).join('')}</div>
+    <details ${v.seoTitle || v.seoDesc ? 'open' : ''}><summary>Come appare su Google</summary>${inp('cseot', 'seoTitle', 'Titolo', 70)}${area('cseod', 'seoDesc', 'Descrizione', 320, 80)}</details>
+    <div class="row" style="margin-top:18px"><button class="go" data-act="cardSave" ${wait ? 'disabled' : ''}>Salva su Shopify</button><a class="button alt" href="${esc(c.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
+}
+sheet.addEventListener('input', e => {
+  if (!F) return;
+  if (e.target.id === 'cnotes') { F.notes = e.target.value; F.notesTyped = true; } else if (e.target.dataset.card) F.v[e.target.dataset.card] = e.target.value; else return;
+  cardKeep();
 });
 
 /* ---------- navigazione ---------- */
@@ -906,7 +948,7 @@ const A = {
   pickStd(k) { const c = D('content', cur.id), l = c.std || []; c.std = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; save('content', cur.id); route(); },
   async launch() { const id = cur.id, c = D('content', id), std = stdOf(c); if (std.length) return launch(std.map(x => ({ slot: 'std-' + x[0], job: stdJob(c, 'std-' + x[0]) })), 'content', cur.id, std.length === 1 ? 'Genera la foto' : `Genera ${std.length} foto`); if (!(c.final || '').trim()) return toast('Scegli una variante, oppure usa la tua descrizione.'); const video = c.type === 'video'; if (video && !await speak(id)) return;
     return launch([{ slot: 'risultato', job: contentJob(c).job }], 'content', id, video ? 'Genera il video' : 'Genera la foto', video && c.audio ? `<label>La voce che entra nel video</label><audio controls src="${esc(S.urls[c.audio])}"></audio>` : ''); },
-  open(arg) { const [jid, p] = arg.split('|'), j = S.jobs[jid], u = S.urls[p]; open(`${/mp4$/.test(p) ? `<video src="${esc(u)}" controls autoplay playsinline loop></video>` : `<img src="${esc(u)}" alt="">`}<div class="row"><button data-act="download" data-arg="${esc(p)}">Scarica</button>${j.target_kind === 'content' ? `<button class="alt" data-act="shop" data-arg="${esc(arg)}">Manda su Shopify</button>` : ''}${cur.kind === 'content' ? '' : `<button class="alt" data-act="toContent" data-arg="${j.target_id}">Apri il contenuto</button>`}<button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button></div><p class="small soft" style="margin-top:10px">${esc(nameOf(j.provider === 'openai' ? 'openai' : j.model))}, ${usd(j.cost_usd)}. Se lo pubblichi, segnala che è fatto con l'AI.</p>${(j.params.shopify || []).filter(x => x.path === p).map(x => `<p class="small soft">Mandato su Shopify il ${new Date(x.at).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}: <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a></p>`).join('')}<details><summary>Prompt usato</summary><p class="small" style="white-space:pre-wrap">${esc(j.params.prompt)}</p></details>`); },
+  open(arg) { const [jid, p] = arg.split('|'), j = S.jobs[jid], u = S.urls[p]; open(`${/mp4$/.test(p) ? `<video src="${esc(u)}" controls autoplay playsinline loop></video>` : `<img src="${esc(u)}" alt="">`}<div class="row"><button data-act="download" data-arg="${esc(p)}">Scarica</button>${j.target_kind === 'content' ? `<button class="alt" data-act="shop" data-arg="${esc(arg)}">Manda su Shopify</button>` : ''}${cur.kind === 'content' ? '' : `<button class="alt" data-act="toContent" data-arg="${j.target_id}">Apri il contenuto</button>`}<button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button></div><p class="small soft" style="margin-top:10px">${esc(nameOf(j.provider === 'openai' ? 'openai' : j.model))}, ${usd(j.cost_usd)}. Se lo pubblichi, segnala che è fatto con l'AI.</p>${(j.params.shopify || []).filter(x => x.path === p).map(x => `<p class="small soft">Mandato su Shopify il ${new Date(x.at).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}: <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>${x.id ? ` <button class="text" data-act="shopCard" data-arg="${esc(x.id)}">Scheda prodotto</button>` : ''}</p>`).join('')}<details><summary>Prompt usato</summary><p class="small" style="white-space:pre-wrap">${esc(j.params.prompt)}</p></details>`); },
   shop(arg) {
     if (!S.keys.shopify) return A.shopHow();
     const j = S.jobs[arg.split('|')[0]], c = D('content', j.target_id), it = (c?.items || []).map(i => D('item', i)?.name).filter(Boolean).join(' e ');
@@ -930,7 +972,48 @@ const A = {
     catch (e) { if (e.code === 'locked') throw e; P = me; shopSheet(); return toast(e.code === 'offline' ? 'Connessione persa: prima di riprovare guarda su Shopify se è arrivato.' : e.message); }
     for (const id in r.sent) if (S.jobs[id]) S.jobs[id].params.shopify = r.sent[id];
     P = null;
-    open(`<h2>${r.failed === r.count ? 'Shopify non ha accettato il file' : 'Mandato su Shopify'}</h2><p style="margin-top:8px">${r.failed ? `${r.failed === 1 ? 'Un file non è stato accettato' : r.failed + ' file non sono stati accettati'}${r.reason ? ': ' + esc(r.reason) : ''}. ` : ''}${r.failed < r.count ? `Lo trovi in "${esc(r.to.title)}".${r.waiting ? ' Shopify lo sta ancora preparando: può volerci qualche minuto.' : ''}` : ''}</p><div class="row"><a class="button go" href="${esc(r.to.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
+    open(`<h2>${r.failed === r.count ? 'Shopify non ha accettato il file' : 'Mandato su Shopify'}</h2><p style="margin-top:8px">${r.failed ? `${r.failed === 1 ? 'Un file non è stato accettato' : r.failed + ' file non sono stati accettati'}${r.reason ? ': ' + esc(r.reason) : ''}. ` : ''}${r.failed < r.count ? `Lo trovi in "${esc(r.to.title)}".${r.mode === 'new' ? ' Ora mancano descrizione, prezzo e taglie: puoi scriverli da qui.' : ''}${r.waiting ? ' Shopify lo sta ancora preparando: può volerci qualche minuto.' : ''}` : ''}</p><div class="row">${r.to.id && r.failed < r.count ? `<button class="go" data-act="shopCard" data-arg="${esc(r.to.id)}">${r.mode === 'new' ? 'Completa la scheda' : 'Scheda prodotto'}</button>` : ''}<a class="button ${r.to.id && r.failed < r.count ? 'alt' : 'go'}" href="${esc(r.to.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
+  },
+  shopCards() {
+    if (!S.keys.shopify) return A.shopHow();
+    P = { card: true, q: '', list: null };
+    open('<h2>Prodotti nel negozio</h2><p class="small soft" style="margin-top:6px">Tocca un prodotto per completare o correggere la sua scheda.</p><label for="shopq">Cerca il prodotto</label><input id="shopq" type="search" autocomplete="off" placeholder="Nome del prodotto"><div class="list" id="shoplist" style="margin:12px 0"></div><button class="alt" data-act="close">Chiudi</button>');
+    $('#shoplist').innerHTML = shopList(); return shopSearch();
+  },
+  async shopCard(id) {
+    if (!S.keys.shopify) return A.shopHow();
+    P = null; open('<h2>Scheda prodotto</h2><p style="margin-top:8px" role="status">Leggo la scheda da Shopify…</p>');
+    const { card } = await api('shopify_card', { product: id }), kept = store.get('card.' + id), item = itemOf(id), it = item && D('item', item);
+    F = { card, item, v: { ...cardForm(card), ...(kept?.v || {}) }, notes: kept?.notes ?? (it ? [it.fit, it.note].filter(Boolean).join('. ') : ''), notesTyped: kept?.notes != null, missing: kept?.missing, found: !!Object.keys(kept?.v || {}).length };
+    cardSheet();
+  },
+  cardReset() { store.set('card.' + F.card.id, null); Object.assign(F, { v: cardForm(F.card), found: false, before: null, missing: null }); cardSheet(); },
+  cardVersion(k) { F.v.version = k; cardKeep(); const y = sheet.scrollTop; cardSheet(); sheet.scrollTop = y; },
+  cardSizes(t) { F.v.sizes = t; $('#csizes').value = t; cardKeep(); },
+  cardUndo() { Object.assign(F.v, F.before); F.before = null; F.missing = null; cardKeep(); cardSheet(); },
+  async cardWrite() {
+    const me = F, it = me.item && D('item', me.item), y = sheet.scrollTop; cardSheet(true); sheet.scrollTop = y;
+    try {
+      const r = await api('shopify_card_write', { id: uid(), target_id: me.item || 'negozio', product: me.card.id, title: me.v.title, text: me.v.text, notes: me.notes, cat: it?.cat, refs: it ? itPhotos(it).map(x => x.orig).slice(0, 4) : [] });
+      S.spent += r.usd; me.before = { text: me.v.text, type: me.v.type, seoTitle: me.v.seoTitle, seoDesc: me.v.seoDesc };
+      Object.assign(me.v, { text: r.text, type: me.v.type.trim() || r.type, seoTitle: r.seoTitle, seoDesc: r.seoDesc }); me.missing = r.missing;
+    } finally { if (F === me) { cardKeep(); if (sheet.open && $('#cnotes')) { cardSheet(); sheet.scrollTop = y; } } }
+  },
+  async cardSave() {
+    const me = F, d = cardDiff(); if (!d.length) return toast('È già tutto salvato.');
+    const changes = Object.fromEntries(d.map(k => [k, k === 'price' ? readPrice(me.v.price) : k === 'sizes' ? splitSizes(me.v.sizes) : me.v[k].trim()]));
+    if ('price' in changes && !(changes.price > 0)) return toast('Scrivi il prezzo così: 189,00');
+    const gone = changes.sizes ? me.card.sizes.filter(x => !changes.sizes.some(y => y.toLowerCase() === x.toLowerCase())) : [], live = me.card.status === 'ACTIVE';
+    if (live || gone.length) {
+      const names = { title: 'nome', text: 'descrizione', type: 'categoria', price: 'prezzo', sizes: 'taglie', version: 'versione del sito', seoTitle: 'titolo Google', seoDesc: 'descrizione Google' };
+      if (!await ask('Salvo su Shopify?', `Cambia: ${d.map(k => names[k] + (k === 'price' ? ' ' + priceText(changes.price) + ' €' : '')).join(', ')}.${gone.length ? ` Vengono tolte le taglie ${gone.join(', ')}.` : ''}${live ? ' Il prodotto è online: si vede subito sul sito.' : ''}`, 'Salva')) { F = me; return cardSheet(); }
+    }
+    open('<h2>Scheda prodotto</h2><p style="margin-top:8px" role="status">Salvo su Shopify…</p>');
+    try { me.card = (await api('shopify_card_save', { product: me.card.id, changes })).card; }
+    catch (e) { if (e.code === 'locked') throw e; F = me; cardSheet(); return toast(e.message); }
+    F = me; me.v = cardForm(me.card); me.before = null; me.found = false; store.set('card.' + me.card.id, null);
+    const miss = [!me.card.text && 'la descrizione', me.card.simple && !me.card.price && !me.card.mixed && 'il prezzo', !me.card.images.length && 'le foto'].filter(Boolean);
+    open(`<h2>Scheda salvata</h2><p style="margin-top:8px">${esc(me.card.title)} è aggiornato su Shopify.${miss.length ? ` Mancano ancora ${miss.join(' e ')}.` : ''}</p>${me.card.status === 'DRAFT' ? `<p class="small soft">${miss.length ? 'Quando è completo, mettilo' : 'Per metterlo'} online da Shopify: apri il prodotto, scegli lo stato <b>Attivo</b>, controlla che tra i canali ci sia <b>Negozio online</b> e salva.</p>` : ''}<div class="row"><a class="button go" href="${esc(me.card.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="shopCard" data-arg="${esc(me.card.id)}">Torna alla scheda</button><button class="alt" data-act="close">Chiudi</button></div>`);
   },
   shopScopes() { navigator.clipboard.writeText('read_products,write_products,read_files,write_files').then(() => toast('Permessi copiati.'), () => toast('Copia non riuscita: selezionali a mano.')); },
   shopHow() {

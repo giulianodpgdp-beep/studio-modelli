@@ -447,7 +447,7 @@ const okDoc = (k: string, id: string) => {
 };
 
 const shop = shopify({
-  env, file: getFile, mime: mimeOf,
+  env, file: getFile, mime: mimeOf, signed, claude,
   fail: (code, msg, status) => new Fail(code, msg, status),
   job: async (id) => UUID.test(id) ? (await db.from("studio_jobs").select().eq("id", id).maybeSingle()).data : null,
   patch: async (id, p) => { const { error } = await db.from("studio_jobs").update(p).eq("id", id); if (error) throw error; },
@@ -545,6 +545,9 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
   import: importImage,
   shopify_products: shop.products,
   shopify_send: shop.send,
+  shopify_card: shop.card,
+  shopify_card_save: shop.card_save,
+  shopify_card_write: shop.card_write,
   async voices() {
     const r: any = await el("/v2/voices?page_size=100");
     return { voices: (r.voices || []).map((v: any) => ({ id: v.voice_id, name: v.name, category: v.category, labels: Object.values(v.labels || {}).slice(0, 4), preview: v.preview_url })) };
