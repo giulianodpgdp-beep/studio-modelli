@@ -113,7 +113,7 @@ export function shopify({ env, fail, file, mime, job, patch, signed, claude, wai
     return { failed: files.filter((x) => x.fileStatus === "FAILED").length, reason: files.flatMap((x) => x.fileErrors || [])[0]?.message || "", waiting: ids.length - files.filter((x) => ["READY", "FAILED"].includes(x.fileStatus)).length };
   }
 
-  const CARD = "id title status descriptionHtml productType tags seo{title description} options{id name optionValues{id name}} variants(first:100){nodes{id price selectedOptions{name value}}} media(first:4){nodes{preview{image{url}}}}";
+  const CARD = "id title status descriptionHtml productType tags seo{title description} options{id name optionValues{id name}} variants(first:100){nodes{id price selectedOptions{name value} inventoryItem{tracked}}} media(first:4){nodes{preview{image{url}}}}";
   async function card(id: string) {
     if (!GID.test(id || "")) throw fail("bad", "Scegli il prodotto.");
     const p = (await gql(`query($id:ID!){product(id:$id){${CARD}}}`, { id })).product;
@@ -149,7 +149,8 @@ export function shopify({ env, fail, file, mime, job, patch, signed, claude, wai
         input.productOptions = [{ name: option, values: names.map((name) => ({ name })) }];
         input.variants = names.map((name) => {
           const old = now.find((x: any) => x.selectedOptions[0]?.name === option && x.selectedOptions[0].value.toLowerCase() === name.toLowerCase());
-          return { ...(old ? { id: old.id } : {}), optionValues: [{ optionName: option, name }], price: (price ?? (old ? Number(old.price) : base)).toFixed(2) };
+          // le taglie nuove seguono le altre: senza questo Shopify le crea con magazzino a zero, cioè esaurite
+          return { ...(old ? { id: old.id } : { inventoryItem: { tracked: now.length > 0 && now.every((x: any) => x.inventoryItem?.tracked) } }), optionValues: [{ optionName: option, name }], price: (price ?? (old ? Number(old.price) : base)).toFixed(2) };
         });
       }
       if (!Object.keys(input).length) throw fail("bad", "Non c'è niente da salvare.");
