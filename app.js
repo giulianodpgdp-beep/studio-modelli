@@ -932,13 +932,14 @@ const A = {
     P = null;
     open(`<h2>${r.failed === r.count ? 'Shopify non ha accettato il file' : 'Mandato su Shopify'}</h2><p style="margin-top:8px">${r.failed ? `${r.failed === 1 ? 'Un file non è stato accettato' : r.failed + ' file non sono stati accettati'}${r.reason ? ': ' + esc(r.reason) : ''}. ` : ''}${r.failed < r.count ? `Lo trovi in "${esc(r.to.title)}".${r.waiting ? ' Shopify lo sta ancora preparando: può volerci qualche minuto.' : ''}` : ''}</p><div class="row"><a class="button go" href="${esc(r.to.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
   },
+  shopScopes() { navigator.clipboard.writeText('read_products,write_products,read_files,write_files').then(() => toast('Permessi copiati.'), () => toast('Copia non riuscita: selezionali a mano.')); },
   shopHow() {
     const l = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
     open(`<h2>Collega Shopify</h2><p style="margin-top:8px">Si fa una volta sola, meglio dal computer. I due codici vanno incollati soltanto in Supabase.</p><div class="list">
-      <div class="note"><b>1. Crea l'app</b><p class="small">Apri il ${l('https://dev.shopify.com/dashboard', 'pannello sviluppatori')} con lo stesso account del negozio e crea un'app di nome <b>Model Studio</b>.</p></div>
-      <div class="note"><b>2. Dai i permessi</b><p class="small">Tra gli ambiti di accesso metti solo questi, poi rilascia la versione:</p><p class="small"><code>read_products,write_products,read_files,write_files</code></p></div>
-      <div class="note"><b>3. Installala</b><p class="small">Installa l'app sul negozio Ginger Club.</p></div>
-      <div class="note"><b>4. Salva i due codici</b><p class="small">Nelle impostazioni dell'app trovi ID client e segreto client. Salvali nei ${l('https://supabase.com/dashboard/project/rjvuhvrjibeutjmfccnz/functions/secrets', 'Secrets di Supabase')} con questi nomi:</p><p class="small"><code>SHOPIFY_CLIENT_ID</code><br><code>SHOPIFY_CLIENT_SECRET</code></p></div>
+      <div class="note"><b>1. Crea l'app</b><p class="small">Dal negozio Ginger Club apri ${l('https://admin.shopify.com/store/vbpu-0kq9aw-cn/settings/apps', 'Impostazioni, App')}, poi <b>Sviluppa app</b> e <b>Build apps in Dev Dashboard</b>. Premi <b>Create app</b> e, sotto "Start from Dev Dashboard", scrivi <b>Model Studio</b> e premi <b>Create</b>.</p></div>
+      <div class="note"><b>2. Dai i permessi</b><p class="small">Nella versione, alla voce <b>Access</b>, incolla questi permessi e nient'altro. Il resto lascialo com'è e premi <b>Release</b>.</p><p class="small"><code style="overflow-wrap:anywhere">read_products,write_products,read_files,write_files</code></p><button class="alt" data-act="shopScopes">Copia i permessi</button></div>
+      <div class="note"><b>3. Installala</b><p class="small">Premi <b>Install app</b>, scegli il negozio Ginger Club e conferma.</p></div>
+      <div class="note"><b>4. Salva i due codici</b><p class="small">In <b>Settings</b> dell'app trovi Client ID e Client secret. Salvali nei ${l('https://supabase.com/dashboard/project/rjvuhvrjibeutjmfccnz/functions/secrets', 'Secrets di Supabase')} con questi nomi:</p><p class="small"><code>SHOPIFY_CLIENT_ID</code><br><code>SHOPIFY_CLIENT_SECRET</code></p></div>
       <div class="note"><b>5. Ricarica Model Studio</b><p class="small">In Conti, accanto a Shopify, leggerai "collegato".</p></div></div><button class="alt" data-act="close">Chiudi</button>`);
   },
   toContent(id) { close(); D('content', id) ? go('#contenuto-' + id) : toast('Il contenuto è stato eliminato.'); },
