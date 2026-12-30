@@ -286,7 +286,7 @@ function vItem(id) {
   <section><header><h2>Quello che le foto non dicono</h2></header>
     <label for="ifit">Taglia e vestibilità</label><input id="ifit" data-f="fit" value="${esc(c.fit)}" maxlength="200" placeholder="Taglia M, morbida, lunga fino ai fianchi">
     <label for="inote">Dettagli da rispettare</label><textarea id="inote" data-f="note" style="min-height:70px" placeholder="Bottoni dorati, logo piccolo sul petto a sinistra">${esc(c.note)}</textarea></section>
-  ${S.keys.shopify ? `<section><header><h2>Nel negozio Shopify</h2></header><p class="soft small">Descrizione, prezzo, taglie e testi per Google.</p><div class="row">${shopLinks(id).slice(0, 3).map(x => `<button class="go" data-act="shopCard" data-arg="${esc(x.id)}">Scheda di ${esc(x.title)}</button>`).join('') || '<button class="alt" data-act="shopCards">Scegli il prodotto nel negozio</button>'}</div></section>` : ''}
+  ${shopSection(id, c)}
   <section><header><h2>Ottimizza le immagini</h2>${c.photos?.length ? `<span class="soft small">${Object.keys(c.opt || {}).filter(p => c.photos.includes(p)).length} di ${c.photos.length}</span>` : ''}</header>
     <p class="soft small">Rifaccio ogni foto allegata uguale ma perfezionata: sfondo pulito, luce da studio, niente pieghe o oggetti intorno. L'originale resta sempre.</p>
     <div class="row">${waitO.length ? `<button class="go" data-act="compare" data-arg="${esc(waitO[0])}">${waitO.length === 1 ? 'Confronta la nuova' : `Confronta le ${waitO.length} nuove`}</button>` : ''}<button class="${waitO.length ? 'alt' : 'go'}" data-act="optimize" ${todoO.length ? '' : 'disabled'}>Ottimizza immagini</button>${c.from && D('content', c.from) ? `<button class="alt" data-act="useItem" ${c.photos?.length ? '' : 'disabled'}>Torna al contenuto</button>` : ''}<button class="text danger" data-act="delete" data-arg="item">Elimina prodotto</button></div>${c.photos?.length && miss.length ? `<p class="small soft" style="margin-top:12px">Mancano ancora: ${miss.map(x => x[1].toLowerCase()).join(', ')}.</p>` : ''}</section>`;
@@ -378,7 +378,7 @@ const money = n => (n && n < .1 ? n.toFixed(3) : n.toFixed(2)).replace('.', ',')
 /* A cosa è servita ogni spesa */
 function costInfo(x) {
   const t = x.target_kind, name = D(t, x.target_id)?.name, view = VIEWS.find(v => v[0] === x.slot)?.[1];
-  if (x.type === 'review') return { group: 'Testi e controlli con Claude', what: { controllo: 'Controllo delle immagini', revisione: 'Revisione del prompt', 'aiuto voce': 'Descrizione della voce', scheda: 'Scheda prodotto', aiuto: 'Descrizione scritta insieme' }[x.slot] || (t === 'content' ? 'Testo o revisione del contenuto' : 'Testo o controllo'), name };
+  if (x.type === 'review') return { group: 'Testi e controlli con Claude', what: { controllo: 'Controllo delle immagini', revisione: 'Revisione del prompt', 'aiuto voce': 'Descrizione della voce', scheda: 'Scheda prodotto', etichetta: 'Lettura dell\'etichetta', aiuto: 'Descrizione scritta insieme' }[x.slot] || (t === 'content' ? 'Testo o revisione del contenuto' : 'Testo o controllo'), name };
   if (t === 'character') return { group: 'Personaggi', what: x.slot === 'proposta' ? 'Proposta di volto' : view || 'Immagine del personaggio', name };
   if (t === 'scene') return { group: 'Scenari', what: 'Foto dello scenario', name };
   if (t === 'item') return { group: 'Foto dei prodotti', what: 'Foto ottimizzata', name };
@@ -441,13 +441,13 @@ function shopSheet() {
   open(`<h2>Manda su Shopify</h2>${all.length > 1 ? '<label>Cosa mandare</label>' : ''}<div class="film thumbs">${all.map(([j, p]) => shot('shopPick', j.id + '|' + p, media(p), '', (j.params.shopify || []).some(x => x.path === p) ? 'già mandato' : '', P.pick.includes(j.id + '|' + p))).join('')}</div>
     <label>Dove</label>${chip('shopMode', SHOP_MODES, P.mode)}
     ${P.mode === 'existing' ? `<label for="shopq">Cerca il prodotto</label><input id="shopq" type="search" autocomplete="off" placeholder="Nome del prodotto" value="${esc(P.q)}"><div class="list" id="shoplist" style="margin-top:12px">${shopList()}</div>`
-      : P.mode === 'new' ? `<label for="shoptitle">Nome del prodotto</label><input id="shoptitle" maxlength="200" value="${esc(P.title)}"><label>In quale versione del sito</label>${chip('shopVersion', [['', 'Tutte e due'], ['standard', 'Standard'], ['night', 'Night']], P.version)}<p class="small soft">Nasce come bozza: dopo l'invio completi qui descrizione, prezzo e taglie.</p>`
+      : P.mode === 'new' ? `<label for="shoptitle">Nome del prodotto</label><input id="shoptitle" maxlength="200" value="${esc(P.title)}"><label>In quale versione del sito</label>${chip('shopVersion', [['', 'Tutte e due'], ['standard', 'Standard'], ['night', 'Night']], P.version)}<p class="small soft">Nasce come bozza: Claude compila subito la scheda; quello che manca lo completi qui.</p>`
         : '<p class="small soft">Lo ritrovi su Shopify in Contenuti, File: serve per banner, pagine e home.</p>'}
     <label for="shopalt">Descrizione dell'immagine</label><input id="shopalt" maxlength="400" value="${esc(P.alt)}"><p class="small soft">La leggono Google e chi non vede le immagini.</p>
     <div class="row" style="margin-top:16px"><button class="go" data-act="shopSend">Vedi il riepilogo</button><button class="alt" data-act="close">Chiudi</button></div>`);
 }
 const SHOP_STATUS = { ACTIVE: 'online', DRAFT: 'bozza', UNLISTED: 'non in elenco' };
-const shopList = () => P.error ? `<p class="err">${esc(P.error)}</p>` : !P.list ? '<p class="soft">Cerco nel negozio…</p>' : P.list.map(p => `<button class="pick" data-act="${P.card ? 'shopCard' : 'shopProduct'}" data-arg="${esc(p.id)}" aria-pressed="${P.product?.id === p.id}">${p.image ? `<img src="${esc(p.image + (p.image.includes('?') ? '&' : '?') + 'width=160')}" alt="">` : ''}<span><b>${esc(p.title)}</b>${SHOP_STATUS[p.status] || ''}, ${p.media} tra foto e video</span></button>`).join('') || '<p class="soft">Nessun prodotto con questo nome.</p>';
+const shopList = () => P.error ? `<p class="err">${esc(P.error)}</p>` : !P.list ? '<p class="soft">Cerco nel negozio…</p>' : P.list.map(p => `<button class="pick" data-act="${P.card ? 'shopCard' : 'shopProduct'}" data-arg="${esc(p.id)}" aria-pressed="${P.product?.id === p.id}">${p.image ? `<img src="${esc(p.image + (p.image.includes('?') ? '&' : '?') + 'width=160')}" alt="">` : ''}<span><b>${esc(p.title)}</b>${SHOP_STATUS[p.status] || ''}${P.card ? (p.missing.length ? '. <em class="need" style="margin:0">Manca: ' + p.missing.join(', ') + '</em>' : ', completo') : `, ${p.media} tra foto e video`}</span></button>`).join('') || '<p class="soft">Nessun prodotto con questo nome.</p>';
 async function shopSearch() {
   const me = P, q = P.q; P.error = null;
   try { const r = await api('shopify_products', { q }); if (P !== me || me.q !== q) return; me.list = r.list; } catch (e) { if (P !== me || me.q !== q) return; me.error = e.message; }
@@ -462,14 +462,29 @@ sheet.addEventListener('input', e => {
 
 /* La scheda del prodotto su Shopify: si legge da lì, si salvano solo i campi cambiati. Le modifiche non salvate restano su questo dispositivo. */
 let F = null;
-const CARD_F = ['title', 'text', 'type', 'price', 'sizes', 'version', 'seoTitle', 'seoDesc'];
+const CARD_F = ['title', 'text', 'comp', 'fit', 'care', 'made', 'type', 'category', 'price', 'sizes', 'qty', 'sku', 'cost', 'weight', 'hs', 'version', 'alts', 'seoTitle', 'seoDesc'];
+const CARD_NAMES = { title: 'nome', text: 'descrizione', comp: 'composizione', fit: 'vestibilità', care: 'lavaggio', made: 'paese', type: 'tipo', category: 'categoria', price: 'prezzo', sizes: 'taglie', qty: 'quantità', sku: 'codice', cost: 'costo', weight: 'peso', hs: 'codice doganale', version: 'versione del sito', alts: 'testi delle foto', seoTitle: 'titolo Google', seoDesc: 'descrizione Google' };
 const SIZE_SETS = ['XS, S, M, L, XL', '38, 40, 42, 44, 46, 48', '35, 36, 37, 38, 39, 40, 41'];
-const splitSizes = t => t.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+const COUNTRIES = (() => { const n = new Intl.DisplayNames(['it'], { type: 'region' }); return ['IT', ...['AL', 'BA', 'BD', 'BG', 'BR', 'CN', 'DE', 'EG', 'ES', 'ET', 'FR', 'GB', 'GR', 'HR', 'HU', 'ID', 'IN', 'JP', 'KH', 'KR', 'LK', 'LT', 'MA', 'MD', 'MG', 'MK', 'MM', 'MU', 'PE', 'PK', 'PL', 'PT', 'RO', 'RS', 'SI', 'SK', 'TH', 'TN', 'TR', 'TW', 'UA', 'US', 'VN'].sort((a, b) => n.of(a).localeCompare(n.of(b)))].map(c => [c, n.of(c)]); })();
+const countryOpt = v => opt([['', 'Non indicato'], ...COUNTRIES, ...(v && !COUNTRIES.some(x => x[0] === v) ? [[v, v]] : [])], v);
+const splitSizes = t => (t || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
 const priceText = n => n ? n.toFixed(2).replace('.', ',') : '';
-const cardForm = c => ({ title: c.title, text: c.text, type: c.type, price: priceText(c.price), sizes: c.sizes.join(', '), version: c.version, seoTitle: c.seoTitle, seoDesc: c.seoDesc });
-const cardDiff = () => { const was = cardForm(F.card); return CARD_F.filter(k => k === 'sizes' ? splitSizes(F.v.sizes).join('|') !== F.card.sizes.join('|') : k === 'price' ? F.v.price.trim() !== '' && readPrice(F.v.price) !== F.card.price : (F.v[k] || '').trim() !== (was[k] || '').trim()); };
-const readPrice = t => { const x = t.replace(/[€\s]/g, ''); return /^\d{1,5}([.,]\d{1,2})?$/.test(x) ? +x.replace(',', '.') : NaN; };
-const cardKeep = () => { const d = cardDiff(); store.set('card.' + F.card.id, d.length || F.notesTyped ? { v: Object.fromEntries(d.map(k => [k, F.v[k]])), notes: F.notesTyped ? F.notes : undefined, missing: F.missing } : null); };
+const readPrice = t => { const x = String(t || '').replace(/[€\s]/g, ''); return /^\d{1,5}([.,]\d{1,2})?$/.test(x) ? +x.replace(',', '.') : NaN; };
+const cardForm = c => ({ title: c.title, text: c.text, comp: c.comp, fit: c.fit, care: c.care, made: c.made, type: c.type, category: c.category, price: priceText(c.price), sizes: c.sizes.join(', '), qty: Object.fromEntries(Object.entries(c.qty).map(([k, q]) => [k, String(q)])), sku: c.sku, cost: priceText(c.cost), weight: c.weight ? String(c.weight) : '', hs: c.hs, version: c.version, alts: Object.fromEntries(c.media.map(m => [m.id, m.alt])), seoTitle: c.seoTitle, seoDesc: c.seoDesc });
+const qtyKeys = () => { const l = splitSizes(F.v.sizes); return l.length ? l : ['']; };
+const cardDiff = () => {
+  const was = cardForm(F.card), v = F.v, goods = ['price', 'sizes', 'qty', 'sku', 'cost', 'weight', 'hs'], num = k => (v[k] || '').trim() === '' ? null : readPrice(v[k]);
+  return CARD_F.filter(k => goods.includes(k) && !F.card.simple ? false
+    : k === 'sizes' ? splitSizes(v.sizes).join('|') !== F.card.sizes.join('|')
+      : k === 'price' ? num(k) !== null && num(k) !== F.card.price : k === 'cost' || k === 'weight' ? num(k) !== F.card[k]
+        : k === 'qty' ? F.card.can.stock && qtyKeys().some(x => (v.qty[x] ?? '') !== (was.qty[x] ?? '')) : k === 'alts' ? Object.keys(was.alts).some(x => (v.alts[x] || '').trim() !== was.alts[x])
+          : k === 'category' ? !!v.category && v.category.id !== was.category?.id : (v[k] || '').trim() !== (was[k] || '').trim());
+};
+const cardKeep = () => { const d = cardDiff(); store.set('card.' + F.card.id, d.length || F.notesTyped ? { v: Object.fromEntries(d.map(k => [k, F.v[k]])), notes: F.notesTyped ? F.notes : undefined, missing: F.missing, guess: F.guess } : null); };
+/* Quello che l'articolo sa già (etichetta, prezzo, taglie) riempie i campi ancora vuoti */
+const ITEM_F = ['comp', 'fit', 'care', 'made', 'price', 'cost', 'sizes', 'sku'];
+const itemFill = () => { const it = F.item && D('item', F.item); if (!it) return; ITEM_F.forEach(k => { if (!(F.v[k] || '').trim() && (it[k] || '').trim() && !(k === 'price' && F.card.mixed)) F.v[k] = it[k].trim(); }); };
+const itemBack = () => { const it = F.item && D('item', F.item); if (!it) return; ITEM_F.forEach(k => { if ((F.v[k] || '').trim()) it[k] = F.v[k].trim(); }); save('item', F.item); };
 /* Prodotti del negozio in cui sono finite le foto di questo articolo */
 function shopLinks(item) {
   const m = new Map();
@@ -477,29 +492,105 @@ function shopLinks(item) {
   return [...m.values()].sort((a, b) => b.at.localeCompare(a.at));
 }
 const itemOf = product => Object.keys(S.docs.item).find(i => shopLinks(i).some(x => x.id === product));
+const brandNote = it => it?.label?.brand && !/ginger/i.test(it.label.brand) ? `<p class="note small"><b class="err">Sull'etichetta c'è scritto ${esc(it.label.brand)}.</b> Non metterlo in vendita come Ginger Club finché non hai chiarito il marchio.</p>` : '';
 function cardSheet(wait) {
-  const c = F.card, v = F.v, area = (id, k, label, max, h, ph = '') => `<label for="${id}">${label}</label><textarea id="${id}" data-card="${k}" maxlength="${max}" style="min-height:${h}px" placeholder="${ph}">${esc(v[k])}</textarea>`, inp = (id, k, label, max, ph = '', more = '') => `<label for="${id}">${label}</label><input id="${id}" data-card="${k}" maxlength="${max}" value="${esc(v[k])}" placeholder="${ph}" autocomplete="off" ${more}>`;
+  const c = F.card, v = F.v, it = F.item && D('item', F.item), g = k => F.guess?.includes(k) ? ' <em class="need">stima di Claude</em>' : '';
+  const area = (id, k, label, max, h, ph = '') => `<label for="${id}">${label}</label><textarea id="${id}" data-card="${k}" maxlength="${max}" style="min-height:${h}px" placeholder="${ph}">${esc(v[k])}</textarea>`, inp = (id, k, label, max, ph = '', more = '') => `<label for="${id}">${label}</label><input id="${id}" data-card="${k}" maxlength="${max}" value="${esc(v[k])}" placeholder="${ph}" autocomplete="off" ${more}>`;
+  const lack = [!c.media.length && 'foto', !v.text?.trim() && 'descrizione', !v.price?.trim() && !c.mixed && 'prezzo', !v.comp?.trim() && 'composizione'].filter(Boolean), advise = [!v.made && 'paese di produzione', !v.care?.trim() && 'lavaggio', c.simple && !splitSizes(v.sizes).length && 'taglie (se non è taglia unica)'].filter(Boolean);
   open(`<h2>Scheda prodotto</h2><p class="small soft" style="margin-top:6px">${c.status === 'ACTIVE' ? 'Prodotto online: quello che salvi si vede subito sul sito.' : 'Prodotto in bozza: sul sito non si vede ancora.'}</p>
     ${F.found ? '<div class="note"><p class="small" style="margin:0 0 10px">Ho ritrovato le modifiche che non avevi salvato.</p><button class="text" data-act="cardReset">Torna alla scheda di Shopify</button></div>' : ''}
-    ${c.images.length ? `<div class="film thumbs">${c.images.map(u => `<div class="shot"><span class="ph"><img src="${esc(u + (u.includes('?') ? '&' : '?') + 'width=240')}" alt=""></span></div>`).join('')}</div>` : ''}
+    ${brandNote(it)}
+    <div class="note"><b>${lack.length ? 'Manca: ' + lack.join(', ') : 'C\'è tutto l\'indispensabile'}</b>${advise.length ? `<p class="small" style="margin:4px 0 0">Utile anche: ${advise.join(', ')}.</p>` : ''}
+      <div class="row" style="margin-top:12px"><button class="${v.text ? 'alt' : 'go'}" data-act="cardWrite" ${S.keys.claude && !wait ? '' : 'disabled'}>${wait ? 'Claude sta compilando…' : v.text ? 'Ricompila con Claude' : 'Compila con Claude'}</button>${F.before ? '<button class="text" data-act="cardUndo">Rimetti com\'era</button>' : ''}</div>
+      <p class="small soft" style="margin:8px 0 0">Scrive descrizione, categoria, testi per Google e per le foto, codice, peso e codice doganale. Circa 5 centesimi.</p></div>
+    ${F.missing?.length ? `<p class="note small"><b>Chi compra vorrebbe sapere anche:</b> ${esc(F.missing.join(', '))}.</p>` : ''}
     ${inp('cname', 'title', 'Nome', 200)}
-    <label for="cnotes">Cosa deve sapere Claude</label><textarea id="cnotes" style="min-height:70px" maxlength="2000" placeholder="Composizione, fodera, vestibilità, dove è prodotto">${esc(F.notes)}</textarea>
-    <div class="row" style="margin:12px 0"><button class="${v.text ? 'alt' : 'go'}" data-act="cardWrite" ${S.keys.claude && !wait ? '' : 'disabled'}>${wait ? 'Claude sta scrivendo…' : v.text ? 'Riscrivi con Claude' : 'Scrivi con Claude'}</button>${F.before ? '<button class="text" data-act="cardUndo">Rimetti i testi di prima</button>' : ''}</div>
-    ${F.missing?.length ? `<p class="note small"><b>Da aggiungere se lo sai:</b> ${esc(F.missing.join(', '))}. Scrivilo qui sopra e riscrivi, oppure correggi a mano.</p>` : ''}
+    <label for="cnotes">Altro che Claude deve sapere</label><textarea id="cnotes" style="min-height:60px" maxlength="2000" placeholder="Occasione d'uso, dettagli che non si vedono in foto">${esc(F.notes)}</textarea>
     ${area('ctext', 'text', 'Descrizione', 8000, 190)}${c.rich ? '<p class="small soft">Su Shopify questa descrizione ha titoli, link o immagini: se la cambi qui, diventa testo semplice.</p>' : ''}
-    ${inp('ctype', 'type', 'Categoria', 80, 'Cappotti')}
-    ${c.simple ? `${inp('cprice', 'price', 'Prezzo in euro', 10, c.mixed ? 'Prezzi diversi per taglia' : '189,00', 'inputmode="decimal"')}
+    <h3>Dati del capo</h3><p class="small soft">Compaiono da soli sotto la descrizione.</p>
+    ${area('ccomp', 'comp', 'Composizione', 600, 60, 'Esterno: 70% lana, 30% poliestere. Fodera: 100% viscosa')}
+    ${inp('cfit', 'fit', 'Vestibilità', 600, 'Morbida, veste regolare')}
+    ${inp('ccare', 'care', 'Lavaggio', 600, 'Solo lavaggio a secco')}
+    <label for="cmade">Prodotto in</label><select id="cmade" data-card="made">${countryOpt(v.made)}</select>
+    <h3>Vendita</h3>
+    ${c.simple ? `<div class="two"><div>${inp('cprice', 'price', 'Prezzo in euro', 10, c.mixed ? 'Diversi per taglia' : '189,00', 'inputmode="decimal"')}</div><div>${inp('ccost', 'cost', 'Quanto costa a te', 10, 'Non si vede sul sito', 'inputmode="decimal"')}</div></div><p class="small soft" id="cmargin">${marginText()}</p>
     ${inp('csizes', 'sizes', c.option === 'Taglia' ? 'Taglie, separate da una virgola' : esc(c.option) + ', separati da una virgola', 600, 'Vuoto se è taglia unica')}
-    ${c.option === 'Taglia' ? `<div class="chips" style="margin-top:10px">${SIZE_SETS.map(t => `<button class="alt" data-act="cardSizes" data-arg="${t}">${t.split(', ')[0]} - ${t.split(', ').at(-1)}</button>`).join('')}</div>` : ''}` : '<p class="note small">Questo prodotto ha più opzioni, per esempio colore e taglia: prezzo e taglie si cambiano su Shopify.</p>'}
+    ${c.option === 'Taglia' ? `<div class="chips" style="margin-top:10px">${SIZE_SETS.map(t => `<button class="alt" data-act="cardSizes" data-arg="${t}">${t.split(', ')[0]} - ${t.split(', ').at(-1)}</button>`).join('')}</div>` : ''}
+    <div id="cqty">${qtyHtml()}</div>
+    ${inp('csku', 'sku', 'Codice del prodotto', 60, 'GC-CAPPOTTO-TILLY', 'autocapitalize="characters"')}<p class="small soft">A ogni taglia si aggiunge la sua, per esempio GC-TILLY-M.</p>` : '<p class="note small">Questo prodotto ha più opzioni, per esempio colore e taglia: prezzo, taglie e quantità si cambiano su Shopify.</p>'}
     <label>Versione del sito</label><div class="chips">${[['', 'Tutte e due'], ['standard', 'Standard'], ['night', 'Night']].map(([k, t]) => `<button class="alt" data-act="cardVersion" data-arg="${k}" aria-pressed="${v.version === k}">${t}</button>`).join('')}</div>
-    <details ${v.seoTitle || v.seoDesc ? 'open' : ''}><summary>Come appare su Google</summary>${inp('cseot', 'seoTitle', 'Titolo', 70)}${area('cseod', 'seoDesc', 'Descrizione', 320, 80)}</details>
-    <div class="row" style="margin-top:18px"><button class="go" data-act="cardSave" ${wait ? 'disabled' : ''}>Salva su Shopify</button><a class="button alt" href="${esc(c.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
+    ${inp('ctype', 'type', 'Tipo', 80, 'Cappotti')}
+    <label>Categoria ufficiale di Shopify</label><p>${v.category ? esc(v.category.name) : '<span class="soft">La sceglie Claude. Serve per Google e per le tasse.</span>'}</p>
+    ${c.simple ? `<details><summary>Spedizione e dogana</summary><div class="two"><div>${inp('cweight', 'weight', 'Peso in grammi' + g('weight'), 6, '1500', 'inputmode="numeric"')}</div><div>${inp('chs', 'hs', 'Codice doganale' + g('hs'), 13, '620220', 'inputmode="numeric"')}</div></div><p class="small soft">Il codice doganale serve solo per spedire fuori dall'Unione europea: fallo confermare a chi ti segue le spedizioni.</p></details>` : ''}
+    <details><summary>Come appare su Google</summary>${inp('cseot', 'seoTitle', 'Titolo', 70)}${area('cseod', 'seoDesc', 'Descrizione', 320, 80)}</details>
+    ${c.media.length ? `<details><summary>Testi delle foto</summary><p class="small soft">Li leggono Google e chi non vede le immagini.</p>${c.media.map((m, n) => `<div class="pick" style="margin-top:10px"><img src="${esc(m.url + (m.url.includes('?') ? '&' : '?') + 'width=160')}" alt=""><span><input data-alt="${esc(m.id)}" maxlength="400" value="${esc(v.alts[m.id])}" aria-label="Testo della foto ${n + 1}"></span></div>`).join('')}</details>` : ''}
+    <div class="row" style="margin-top:18px"><button class="go" data-act="cardSave" ${wait ? 'disabled' : ''}>Salva su Shopify</button>${c.status !== 'ACTIVE' && c.can.publish ? `<button class="alt" data-act="cardPublish" ${wait ? 'disabled' : ''}>Metti online</button>` : ''}<a class="button alt" href="${esc(c.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
 }
-sheet.addEventListener('input', e => {
-  if (!F) return;
-  if (e.target.id === 'cnotes') { F.notes = e.target.value; F.notesTyped = true; } else if (e.target.dataset.card) F.v[e.target.dataset.card] = e.target.value; else return;
+const marginText = () => { const p = readPrice(F.v.price), k = readPrice(F.v.cost); return p > 0 && k > 0 ? `Senza IVA incassi ${priceText(p / 1.22)} €: ti restano ${(p / 1.22 - k).toFixed(2).replace('.', ',')} € prima di spedizione e altre spese.` : 'Se scrivi anche il costo ti dico quanto ti resta, tolta l\'IVA al 22%.'; };
+const qtyHtml = () => !F.card.can.stock ? '<p class="small soft" style="margin-top:12px">Quantità: per gestirle da qui serve un permesso in più all\'app di Shopify. Finché non ci sono, il prodotto risulta sempre disponibile.</p>'
+  : `<label>Pezzi disponibili</label><div class="chips">${qtyKeys().map(k => `<span style="width:86px"><input data-qty="${esc(k)}" inputmode="numeric" maxlength="5" value="${esc(F.v.qty[k] ?? '')}" placeholder="-" aria-label="Pezzi ${esc(k || 'disponibili')}"><small class="soft">${esc(k || 'taglia unica')}</small></span>`).join('')}</div><p class="small soft">Lascia vuoto per non contare i pezzi: il prodotto resta sempre disponibile.</p>`;
+const cardTyped = e => {
+  if (!F) return; const t = e.target;
+  if (t.id === 'cnotes') { F.notes = t.value; F.notesTyped = true; } else if (t.dataset.card) { F.v[t.dataset.card] = t.value; F.guess = F.guess?.filter(k => k !== t.dataset.card); } else if ('qty' in t.dataset) F.v.qty = { ...F.v.qty, [t.dataset.qty]: t.value.replace(/\D/g, '') }; else if (t.dataset.alt) F.v.alts = { ...F.v.alts, [t.dataset.alt]: t.value }; else return;
+  if (['cprice', 'ccost'].includes(t.id)) $('#cmargin').textContent = marginText();
+  if (t.id === 'csizes') $('#cqty').innerHTML = qtyHtml();
   cardKeep();
-});
+};
+sheet.addEventListener('input', cardTyped);
+/* Legge la scheda, la completa con quello che si sa già e con Claude */
+async function cardOpen(id) {
+  const { card } = await api('shopify_card', { product: id }), kept = store.get('card.' + id), item = itemOf(id), it = item && D('item', item), base = cardForm(card);
+  F = { card, item, v: { ...base, ...(kept?.v || {}), alts: { ...base.alts, ...(kept?.v?.alts || {}) } }, notes: kept?.notes ?? (it?.note || ''), notesTyped: kept?.notes != null, missing: kept?.missing, guess: kept?.guess, found: !!Object.keys(kept?.v || {}).length };
+  itemFill();
+}
+async function cardCompile() {
+  const me = F, it = me.item && D('item', me.item), v = me.v, facts = Object.fromEntries(['comp', 'fit', 'care', 'made'].map(k => [k, v[k]]));
+  const r = await api('shopify_card_write', { id: uid(), target_id: me.item || 'negozio', product: me.card.id, title: v.title, text: v.text, notes: me.notes, facts, cat: it?.cat, refs: it ? itPhotos(it).map(x => x.orig).slice(0, 3) : [] });
+  S.spent += r.usd; me.before = structuredClone(v); me.missing = r.missing; me.guess = [];
+  Object.assign(v, { text: r.text, type: v.type.trim() || r.type, category: v.category || r.category, seoTitle: r.seoTitle, seoDesc: r.seoDesc, alts: { ...v.alts, ...r.alts } });
+  if (me.card.simple) { for (const k of ['weight', 'hs']) if (!v[k] && r[k]) { v[k] = String(r[k]); me.guess.push(k); } if (!v.sku) v.sku = 'GC-' + v.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
+}
+function cardChanges(d = cardDiff()) {
+  const v = F.v, was = cardForm(F.card), n = k => (v[k] || '').trim() === '' ? null : readPrice(v[k]);
+  const c = Object.fromEntries(d.map(k => [k, ['price', 'cost', 'weight'].includes(k) ? n(k) : k === 'sizes' ? splitSizes(v.sizes) : k === 'category' ? { id: v.category.id } : k === 'qty' ? Object.fromEntries(qtyKeys().map(x => [x, (v.qty[x] ?? '') === '' ? null : +v.qty[x]])) : k === 'alts' ? Object.fromEntries(Object.keys(was.alts).filter(x => (v.alts[x] || '').trim() !== was.alts[x]).map(x => [x, v.alts[x].trim()])) : v[k].trim()]));
+  if ('price' in c && !(c.price > 0)) throw new Error('Scrivi il prezzo così: 189,00');
+  if (c.cost !== undefined && c.cost !== null && !(c.cost > 0)) throw new Error('Scrivi il costo così: 45,00');
+  if (c.weight !== undefined && c.weight !== null && !(c.weight > 0)) throw new Error('Scrivi il peso in grammi, per esempio 1500.');
+  return c;
+}
+const cardStored = card => { itemBack(); F.card = card; F.v = cardForm(card); F.before = null; F.found = false; F.guess = null; store.set('card.' + card.id, null); };
+const goLive = c => c.status !== 'DRAFT' ? '' : c.missing.length ? '<p class="small soft">Quando è completo lo metti online.</p>' : c.can.publish ? '' : '<p class="small soft">Per metterlo online apri il prodotto su Shopify, scegli lo stato <b>Attivo</b>, controlla che tra i canali ci sia <b>Negozio online</b> e salva.</p>';
+const cardEnd = (title, text) => { const c = F.card; open(`<h2>${title}</h2><p style="margin-top:8px">${esc(text)}${c.missing.length ? ` <b>Manca ancora: ${c.missing.join(', ')}.</b>` : ''}</p>${brandNote(F.item && D('item', F.item))}${goLive(c)}<div class="row"><button class="${c.missing.length ? 'go' : 'alt'}" data-act="shopCard" data-arg="${esc(c.id)}">${c.missing.length ? 'Completa la scheda' : 'Rivedi la scheda'}</button>${c.status !== 'ACTIVE' && !c.missing.length && c.can.publish ? '<button class="go" data-act="cardPublish">Metti online</button>' : ''}<a class="button alt" href="${esc(c.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`); };
+
+/* L'etichetta cucita: si fotografa una volta e Claude ne ricava composizione, lavaggio e paese */
+async function readLabel(id) {
+  const c = D('item', id); if (!c.labels?.length || !S.keys.claude) return;
+  toast('Claude legge l\'etichetta…');
+  const r = await api('shopify_label', { id: uid(), target_id: id, refs: c.labels, title: c.name, cat: c.cat }); S.spent += r.usd;
+  c.label = { brand: r.brand, size: r.size, doubt: r.doubt, comp: r.comp, care: r.care, made: r.made };
+  for (const k of ['comp', 'care', 'made']) if (r[k]) c[k] = r[k];
+  save('item', id, true); if (cur.id === id) route(); toast(r.comp ? 'Etichetta letta: controlla i dati.' : 'La composizione non si legge: prova con una foto più da vicino.');
+}
+async function addLabels(files) {
+  const id = cur.id, c = D('item', id); let n = 0; if (!c) return;
+  for (const f of files.slice(0, 4 - (c.labels?.length || 0))) {
+    toast('Allego l\'etichetta…'); const blob = await shrink(f), u = await api('upload', { kind: 'item', id, ext: 'jpg' }), r = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    if (!r.ok) throw new Error('Caricamento non riuscito: riprova.');
+    (c.labels ||= []).push(u.path); n++; save('item', id, true); await loadUrls([u.path]);
+  }
+  if (cur.id === id) route(); if (n) await readLabel(id);
+}
+const shopSection = (id, c) => `<section><header><h2>Dati per il negozio</h2></header>
+    <p class="soft small">Fotografa l'etichetta cucita: Claude legge composizione, lavaggio e paese. Con questi dati la scheda su Shopify si compila da sola.</p>
+    ${c.labels?.length ? `<div class="film thumbs">${c.labels.map(p => shot('labelOff', p, media(p), '', 'Togli')).join('')}</div>` : ''}
+    <div class="row"><button class="${c.labels?.length ? 'alt' : 'go'}" data-act="addLabel" ${(c.labels?.length || 0) > 3 ? 'disabled' : ''}>${c.labels?.length ? 'Aggiungi un\'altra foto' : 'Foto dell\'etichetta'}</button>${c.labels?.length ? `<button class="alt" data-act="labelAgain" ${S.keys.claude ? '' : 'disabled'}>Rileggi</button>` : ''}</div><input type="file" id="lfile" accept="image/*" multiple hidden>
+    ${brandNote(c)}${c.label?.doubt ? `<p class="note small"><b>Da controllare:</b> ${esc(c.label.doubt)}</p>` : ''}
+    <label for="icomp">Composizione</label><textarea id="icomp" data-f="comp" maxlength="600" style="min-height:60px" placeholder="Esterno: 70% lana, 30% poliestere. Fodera: 100% viscosa">${esc(c.comp)}</textarea><p class="small soft">Per vendere abbigliamento è obbligatoria, sull'etichetta e sul sito.</p>
+    <label for="icare">Lavaggio</label><input id="icare" data-f="care" maxlength="600" value="${esc(c.care)}" placeholder="Solo lavaggio a secco">
+    <label for="imade">Prodotto in</label><select id="imade" data-f="made">${countryOpt(c.made)}</select>
+    <div class="two"><div><label for="iprice">Prezzo in euro</label><input id="iprice" data-f="price" inputmode="decimal" maxlength="10" value="${esc(c.price)}" placeholder="189,00"></div><div><label for="icost">Quanto costa a te</label><input id="icost" data-f="cost" inputmode="decimal" maxlength="10" value="${esc(c.cost)}" placeholder="Non si vede sul sito"></div></div>
+    <label for="isizes">Taglie in vendita</label><input id="isizes" data-f="sizes" maxlength="600" value="${esc(c.sizes)}" placeholder="XS, S, M, L, XL">
+    ${S.keys.shopify ? `<div class="row" style="margin-top:16px">${shopLinks(id).slice(0, 3).map(x => `<button class="go" data-act="shopCard" data-arg="${esc(x.id)}">Scheda di ${esc(x.title)}</button>`).join('') || '<button class="alt" data-act="shopCards">Schede del negozio</button>'}</div>${shopLinks(id).length ? '' : '<p class="small soft">Non è ancora su Shopify: crea una foto con questo prodotto, poi in Galleria premi Manda su Shopify.</p>'}` : ''}</section>`;
 
 /* ---------- navigazione ---------- */
 let cur = {};
@@ -965,14 +1056,21 @@ const A = {
     if (P.mode === 'new' && !P.title.trim()) return toast('Scrivi il nome del prodotto.');
     const again = P.pick.some(a => { const [j, p] = a.split('|'); return (S.jobs[j].params.shopify || []).some(x => x.path === p && x.mode === P.mode && (P.mode !== 'existing' || x.id === P.product.id)); });
     const text = P.mode === 'existing' ? `${what} in fondo alla galleria di "${P.product.title}". ${P.product.status === 'ACTIVE' ? 'Il prodotto è online: si vedrà subito sul sito.' : 'Il prodotto non è visibile sul sito.'}`
-      : P.mode === 'new' ? `Nuovo prodotto in bozza "${P.title.trim()}" con ${what}, ${P.version ? 'versione ' + (P.version === 'night' ? 'Night' : 'Standard') : 'per tutte e due le versioni del sito'}. Sul sito non si vede finché non lo pubblichi tu.` : `${what} tra i file del negozio. Sul sito non cambia niente.`;
+      : P.mode === 'new' ? `Nuovo prodotto in bozza "${P.title.trim()}" con ${what}, ${P.version ? 'versione ' + (P.version === 'night' ? 'Night' : 'Standard') : 'per tutte e due le versioni del sito'}. Sul sito non si vede finché non lo metti online tu.${S.keys.claude ? ' Claude compila subito la scheda, per circa 5 centesimi.' : ''}` : `${what} tra i file del negozio. Sul sito non cambia niente.`;
     if (!await ask('Mando su Shopify?', text, 'Manda', again ? '<p class="note">Lo hai già mandato qui: diventerebbe un doppione.</p>' : '')) { P = me; return shopSheet(); }
     open('<h2>Invio a Shopify</h2><p style="margin-top:8px" role="status">Ci vuole meno di un minuto. Tieni aperta questa pagina.</p>');
     let r; try { r = await api('shopify_send', { items: me.pick.map(a => { const [job, path] = a.split('|'); return { job, path }; }), mode: me.mode, product: me.product?.id, title: me.title, alt: me.alt, version: me.version }); }
     catch (e) { if (e.code === 'locked') throw e; P = me; shopSheet(); return toast(e.code === 'offline' ? 'Connessione persa: prima di riprovare guarda su Shopify se è arrivato.' : e.message); }
     for (const id in r.sent) if (S.jobs[id]) S.jobs[id].params.shopify = r.sent[id];
     P = null;
-    open(`<h2>${r.failed === r.count ? 'Shopify non ha accettato il file' : 'Mandato su Shopify'}</h2><p style="margin-top:8px">${r.failed ? `${r.failed === 1 ? 'Un file non è stato accettato' : r.failed + ' file non sono stati accettati'}${r.reason ? ': ' + esc(r.reason) : ''}. ` : ''}${r.failed < r.count ? `Lo trovi in "${esc(r.to.title)}".${r.mode === 'new' ? ' Ora mancano descrizione, prezzo e taglie: puoi scriverli da qui.' : ''}${r.waiting ? ' Shopify lo sta ancora preparando: può volerci qualche minuto.' : ''}` : ''}</p><div class="row">${r.to.id && r.failed < r.count ? `<button class="go" data-act="shopCard" data-arg="${esc(r.to.id)}">${r.mode === 'new' ? 'Completa la scheda' : 'Scheda prodotto'}</button>` : ''}<a class="button ${r.to.id && r.failed < r.count ? 'alt' : 'go'}" href="${esc(r.to.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
+    if (me.mode === 'new' && r.to.id && r.failed < r.count && S.keys.claude) {
+      open('<h2>Mandato su Shopify</h2><p style="margin-top:8px" role="status">Ora Claude compila la scheda: descrizione, categoria, codice e testi per Google. Ci vuole circa mezzo minuto.</p>');
+      try {
+        await cardOpen(r.to.id); await cardCompile(); cardKeep(); const guess = F.guess, missing = F.missing, card = (await api('shopify_card_save', { product: r.to.id, changes: cardChanges() })).card;
+        cardStored(card); Object.assign(F, { guess, missing }); return cardEnd('Prodotto creato', `${card.title} è su Shopify, in bozza, con la scheda compilata da Claude.${guess.length ? ' Peso e codice doganale sono stime: controllali.' : ''}`);
+      } catch (e) { if (e.code === 'locked') throw e; toast('Prodotto creato, ma la scheda è da completare: ' + e.message); }
+    }
+    open(`<h2>${r.failed === r.count ? 'Shopify non ha accettato il file' : 'Mandato su Shopify'}</h2><p style="margin-top:8px">${r.failed ? `${r.failed === 1 ? 'Un file non è stato accettato' : r.failed + ' file non sono stati accettati'}${r.reason ? ': ' + esc(r.reason) : ''}. ` : ''}${r.failed < r.count ? `Lo trovi in "${esc(r.to.title)}".${r.mode === 'new' ? ' La scheda è ancora da completare.' : ''}${r.waiting ? ' Shopify lo sta ancora preparando: può volerci qualche minuto.' : ''}` : ''}</p><div class="row">${r.to.id && r.failed < r.count ? `<button class="go" data-act="shopCard" data-arg="${esc(r.to.id)}">${r.mode === 'new' ? 'Completa la scheda' : 'Scheda prodotto'}</button>` : ''}<a class="button ${r.to.id && r.failed < r.count ? 'alt' : 'go'}" href="${esc(r.to.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
   },
   shopCards() {
     if (!S.keys.shopify) return A.shopHow();
@@ -983,38 +1081,40 @@ const A = {
   async shopCard(id) {
     if (!S.keys.shopify) return A.shopHow();
     P = null; open('<h2>Scheda prodotto</h2><p style="margin-top:8px" role="status">Leggo la scheda da Shopify…</p>');
-    const { card } = await api('shopify_card', { product: id }), kept = store.get('card.' + id), item = itemOf(id), it = item && D('item', item);
-    F = { card, item, v: { ...cardForm(card), ...(kept?.v || {}) }, notes: kept?.notes ?? (it ? [it.fit, it.note].filter(Boolean).join('. ') : ''), notesTyped: kept?.notes != null, missing: kept?.missing, found: !!Object.keys(kept?.v || {}).length };
-    cardSheet();
+    await cardOpen(id); cardSheet();
   },
-  cardReset() { store.set('card.' + F.card.id, null); Object.assign(F, { v: cardForm(F.card), found: false, before: null, missing: null }); cardSheet(); },
+  cardReset() { store.set('card.' + F.card.id, null); Object.assign(F, { v: cardForm(F.card), found: false, before: null, missing: null, guess: null }); cardSheet(); },
   cardVersion(k) { F.v.version = k; cardKeep(); const y = sheet.scrollTop; cardSheet(); sheet.scrollTop = y; },
-  cardSizes(t) { F.v.sizes = t; $('#csizes').value = t; cardKeep(); },
-  cardUndo() { Object.assign(F.v, F.before); F.before = null; F.missing = null; cardKeep(); cardSheet(); },
+  cardSizes(t) { F.v.sizes = t; $('#csizes').value = t; $('#cqty').innerHTML = qtyHtml(); cardKeep(); },
+  cardUndo() { F.v = F.before; F.before = null; F.missing = null; F.guess = null; cardKeep(); cardSheet(); },
   async cardWrite() {
-    const me = F, it = me.item && D('item', me.item), y = sheet.scrollTop; cardSheet(true); sheet.scrollTop = y;
-    try {
-      const r = await api('shopify_card_write', { id: uid(), target_id: me.item || 'negozio', product: me.card.id, title: me.v.title, text: me.v.text, notes: me.notes, cat: it?.cat, refs: it ? itPhotos(it).map(x => x.orig).slice(0, 4) : [] });
-      S.spent += r.usd; me.before = { text: me.v.text, type: me.v.type, seoTitle: me.v.seoTitle, seoDesc: me.v.seoDesc };
-      Object.assign(me.v, { text: r.text, type: me.v.type.trim() || r.type, seoTitle: r.seoTitle, seoDesc: r.seoDesc }); me.missing = r.missing;
-    } finally { if (F === me) { cardKeep(); if (sheet.open && $('#cnotes')) { cardSheet(); sheet.scrollTop = y; } } }
+    const me = F, y = sheet.scrollTop; cardSheet(true); sheet.scrollTop = y;
+    try { await cardCompile(); } finally { if (F === me) { cardKeep(); if (sheet.open && $('#cnotes')) { cardSheet(); sheet.scrollTop = y; } } }
   },
   async cardSave() {
     const me = F, d = cardDiff(); if (!d.length) return toast('È già tutto salvato.');
-    const changes = Object.fromEntries(d.map(k => [k, k === 'price' ? readPrice(me.v.price) : k === 'sizes' ? splitSizes(me.v.sizes) : me.v[k].trim()]));
-    if ('price' in changes && !(changes.price > 0)) return toast('Scrivi il prezzo così: 189,00');
+    let changes; try { changes = cardChanges(d); } catch (e) { return toast(e.message); }
     const gone = changes.sizes ? me.card.sizes.filter(x => !changes.sizes.some(y => y.toLowerCase() === x.toLowerCase())) : [], live = me.card.status === 'ACTIVE';
     if (live || gone.length) {
-      const names = { title: 'nome', text: 'descrizione', type: 'categoria', price: 'prezzo', sizes: 'taglie', version: 'versione del sito', seoTitle: 'titolo Google', seoDesc: 'descrizione Google' };
-      if (!await ask('Salvo su Shopify?', `Cambia: ${d.map(k => names[k] + (k === 'price' ? ' ' + priceText(changes.price) + ' €' : '')).join(', ')}.${gone.length ? ` Vengono tolte le taglie ${gone.join(', ')}.` : ''}${live ? ' Il prodotto è online: si vede subito sul sito.' : ''}`, 'Salva')) { F = me; return cardSheet(); }
+      if (!await ask('Salvo su Shopify?', `Cambia: ${d.map(k => CARD_NAMES[k] + (k === 'price' ? ' ' + priceText(changes.price) + ' €' : '')).join(', ')}.${gone.length ? ` Vengono tolte le taglie ${gone.join(', ')}.` : ''}${live ? ' Il prodotto è online: si vede subito sul sito.' : ''}`, 'Salva')) { F = me; return cardSheet(); }
     }
     open('<h2>Scheda prodotto</h2><p style="margin-top:8px" role="status">Salvo su Shopify…</p>');
-    try { me.card = (await api('shopify_card_save', { product: me.card.id, changes })).card; }
+    let card; try { card = (await api('shopify_card_save', { product: me.card.id, changes })).card; }
     catch (e) { if (e.code === 'locked') throw e; F = me; cardSheet(); return toast(e.message); }
-    F = me; me.v = cardForm(me.card); me.before = null; me.found = false; store.set('card.' + me.card.id, null);
-    const miss = [!me.card.text && 'la descrizione', me.card.simple && !me.card.price && !me.card.mixed && 'il prezzo', !me.card.images.length && 'le foto'].filter(Boolean);
-    open(`<h2>Scheda salvata</h2><p style="margin-top:8px">${esc(me.card.title)} è aggiornato su Shopify.${miss.length ? ` Mancano ancora ${miss.join(' e ')}.` : ''}</p>${me.card.status === 'DRAFT' ? `<p class="small soft">${miss.length ? 'Quando è completo, mettilo' : 'Per metterlo'} online da Shopify: apri il prodotto, scegli lo stato <b>Attivo</b>, controlla che tra i canali ci sia <b>Negozio online</b> e salva.</p>` : ''}<div class="row"><a class="button go" href="${esc(me.card.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="shopCard" data-arg="${esc(me.card.id)}">Torna alla scheda</button><button class="alt" data-act="close">Chiudi</button></div>`);
+    F = me; cardStored(card); cardEnd('Scheda salvata', card.title + ' è aggiornato su Shopify.');
   },
+  async cardPublish() {
+    const me = F, it = me.item && D('item', me.item), other = it?.label?.brand && !/ginger/i.test(it.label.brand);
+    if (cardDiff().length) return toast('Prima salva le modifiche, poi mettilo online.');
+    if (me.card.missing.length) return toast('Prima manca: ' + me.card.missing.join(', ') + '.');
+    if (!await ask('Lo metto online?', `${me.card.title}, ${me.card.mixed ? 'prezzi diversi per taglia' : priceText(me.card.price) + ' €'}${me.card.sizes.length ? ', taglie ' + me.card.sizes.join(', ') : ''}. Da subito si vede e si può comprare sul sito.`, 'Metti online', other ? brandNote(it) : '')) { F = me; return cardSheet(); }
+    open('<h2>Scheda prodotto</h2><p style="margin-top:8px" role="status">Lo metto online…</p>');
+    try { me.card = (await api('shopify_card_publish', { product: me.card.id })).card; } catch (e) { if (e.code === 'locked') throw e; F = me; cardSheet(); return toast(e.message); }
+    F = me; me.v = cardForm(me.card); cardEnd('È online', me.card.title + ' è in vendita sul sito.');
+  },
+  addLabel() { $('#lfile').click(); },
+  labelAgain() { return readLabel(cur.id); },
+  async labelOff(p) { if (!await ask('Togliere questa foto?', 'I dati già letti restano.', 'Togli')) return; const c = D('item', cur.id); c.labels = c.labels.filter(x => x !== p); if (!c.labels.length) c.label = null; save('item', cur.id); route(); },
   shopScopes() { navigator.clipboard.writeText('read_products,write_products,read_files,write_files').then(() => toast('Permessi copiati.'), () => toast('Copia non riuscita: selezionali a mano.')); },
   shopHow() {
     const l = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
@@ -1085,6 +1185,8 @@ document.addEventListener('change', async e => {
   }
   if (e.target.id === 'cmonth') { costMonth = e.target.value; costAll = false; $('#costs').innerHTML = vCosts(); return; }
   if (e.target.id === 'pslot') { const c = D('item', cur.id), p = e.target.dataset.photo; tagPhoto(c, p, e.target.value); save('item', cur.id); close(); return route(); }
+  if (e.target.id === 'cmade') return cardTyped(e);
+  if (e.target.id === 'lfile') { const f = [...e.target.files]; e.target.value = ''; return addLabels(f).catch(err => toast(err.message)); }
   if (e.target.id === 'file') {
     const files = [...e.target.files]; e.target.value = ''; const k = slotNow; slotNow = null; await addPhotos(files, k);
     return;

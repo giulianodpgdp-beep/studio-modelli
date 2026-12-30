@@ -548,6 +548,8 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
   shopify_card: shop.card,
   shopify_card_save: shop.card_save,
   shopify_card_write: shop.card_write,
+  shopify_card_publish: shop.card_publish,
+  shopify_label: shop.label,
   async voices() {
     const r: any = await el("/v2/voices?page_size=100");
     return { voices: (r.voices || []).map((v: any) => ({ id: v.voice_id, name: v.name, category: v.category, labels: Object.values(v.labels || {}).slice(0, 4), preview: v.preview_url })) };
