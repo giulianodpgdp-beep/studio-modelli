@@ -2,6 +2,7 @@
 // Le chiavi stanno nei "Secrets" di Supabase, mai nell'app.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { Buffer } from "node:buffer";
+import { shopify } from "./shopify.ts";
 
 const env = (k: string) => (Deno.env.get(k) || "").trim();
 const HF = env("HF_BASE") || "https://api.higgsfield.ai";
@@ -445,6 +446,13 @@ const okDoc = (k: string, id: string) => {
   if (!["character", "item", "content", "scene", "settings"].includes(k) || !/^[a-z0-9-]{1,40}$/.test(id || "")) throw new Fail("bad", "Richiesta non valida.");
 };
 
+const shop = shopify({
+  env, file: getFile, mime: mimeOf,
+  fail: (code, msg, status) => new Fail(code, msg, status),
+  job: async (id) => UUID.test(id) ? (await db.from("studio_jobs").select().eq("id", id).maybeSingle()).data : null,
+  patch: async (id, p) => { const { error } = await db.from("studio_jobs").update(p).eq("id", id); if (error) throw error; },
+});
+
 const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
   async init() {
     const [d, j, spent] = await Promise.all([
@@ -455,7 +463,7 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
     if (d.error || j.error) throw new Fail("db", (d.error || j.error)!.message, 500);
     return {
       docs: d.data, jobs: j.data, spent,
-      keys: { higgsfield: !!hfKey(), elevenlabs: !!env("ELEVENLABS_API_KEY"), claude: !!env("ANTHROPIC_API_KEY"), openai: !!env("OPENAI_API_KEY"), google: !!ggKey() },
+      keys: { higgsfield: !!hfKey(), elevenlabs: !!env("ELEVENLABS_API_KEY"), claude: !!env("ANTHROPIC_API_KEY"), openai: !!env("OPENAI_API_KEY"), google: !!ggKey(), shopify: shop.ready() },
       models: MODELS.map(({ id, name, type, tier, sure }) => ({ id, name, type, tier, sure: !!sure })),
     };
   },
@@ -535,6 +543,8 @@ const ACTIONS: Record<string, (b: any) => Promise<unknown>> = {
   help,
   check,
   import: importImage,
+  shopify_products: shop.products,
+  shopify_send: shop.send,
   async voices() {
     const r: any = await el("/v2/voices?page_size=100");
     return { voices: (r.voices || []).map((v: any) => ({ id: v.voice_id, name: v.name, category: v.category, labels: Object.values(v.labels || {}).slice(0, 4), preview: v.preview_url })) };

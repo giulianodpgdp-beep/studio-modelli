@@ -413,11 +413,11 @@ async function loadCosts() { try { S.costs = await api('costs'); } catch (e) { S
 function vSettings() {
   const s = set(), cap = s.cap ?? 60, list = s.engines || [], ok = t => list.filter(e => e.type === t && e.ok).map(e => [e.id, `${e.name}${e.usd ? ` (${usd(t === 'video' ? e.usd / 5 : e.usd)}${t === 'video' ? ' al secondo' : ''})` : ''}`]);
   const sel = (f, label, t, tier) => { const cur = engine(t, tier), o = ok(t); if (t === 'image' && S.keys.openai) o.push(['openai', 'GPT Image, chiave OpenAI']); if (cur && !o.some(x => x[0] === cur)) o.push([cur, nameOf(cur) + ' (da verificare)']); return `<label for="${f}">${label}</label><select id="${f}" data-f="${f}">${opt(o, cur)}</select>`; };
-  const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'aiuto e revisione dei prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['google', 'Google Gemini', 'immagini con Nano Banana', 'GEMINI_API_KEY', 'https://aistudio.google.com/api-keys'], ['openai', 'OpenAI', 'facoltativo, immagini a consumo (per il tuo abbonamento basta il pulsante Crea con ChatGPT)', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
+  const K = [['higgsfield', 'Higgsfield', 'immagini e video', 'HF_API_KEY', 'https://open.higgsfield.ai/api-keys'], ['elevenlabs', 'ElevenLabs', 'voce', 'ELEVENLABS_API_KEY', 'https://elevenlabs.io/app/settings/api-keys'], ['claude', 'Claude', 'aiuto e revisione dei prompt', 'ANTHROPIC_API_KEY', 'https://platform.claude.com/settings/keys'], ['google', 'Google Gemini', 'immagini con Nano Banana', 'GEMINI_API_KEY', 'https://aistudio.google.com/api-keys'], ['shopify', 'Shopify', 'invio di foto e video al negozio'], ['openai', 'OpenAI', 'facoltativo, immagini a consumo (per il tuo abbonamento basta il pulsante Crea con ChatGPT)', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys']];
   view.innerHTML = `<h1>Conti</h1>
   <div id="costs">${vCosts()}</div>
   <section><header><h2>Tetto mensile</h2></header><p class="small soft">Prima di superarlo l'app ti avvisa. Vale per immagini, video e testi, non per l'abbonamento della voce.</p><label for="cap">Tetto in dollari</label><input id="cap" type="number" inputmode="decimal" min="0" max="5000" data-f="cap" data-num value="${esc(cap)}"></section>
-  <section><header><h2>Collegamenti</h2></header><div class="list">${K.map(([k, n, w, v, u]) => `<div class="note"><b>${n}</b>, ${w}: ${S.keys[k] ? 'collegato' : k === 'openai' ? 'non collegato' : '<b class="err">manca</b>'}${S.keys[k] ? '' : `<br><span class="small">Crea la chiave su <a href="${u}" rel="noopener" target="_blank">${u.split('/')[2]}</a> e salvala in Supabase con il nome <code>${v}</code></span>`}</div>`).join('')}</div>
+  <section><header><h2>Collegamenti</h2></header><div class="list">${K.map(([k, n, w, v, u]) => `<div class="note"><b>${n}</b>, ${w}: ${S.keys[k] ? 'collegato' : k === 'openai' || k === 'shopify' ? 'non collegato' : '<b class="err">manca</b>'}${S.keys[k] ? '' : k === 'shopify' ? '<br><button class="alt" style="margin-top:10px" data-act="shopHow">Come si collega</button>' : `<br><span class="small">Crea la chiave su <a href="${u}" rel="noopener" target="_blank">${u.split('/')[2]}</a> e salvala in Supabase con il nome <code>${v}</code></span>`}</div>`).join('')}</div>
     <a class="button alt" href="https://supabase.com/dashboard/project/rjvuhvrjibeutjmfccnz/functions/secrets" target="_blank" rel="noopener">Apri i Secrets di Supabase</a></section>
   <section><header><h2>Motori</h2></header><p class="soft small">La verifica chiede a Higgsfield quali modelli puoi usare e a che prezzo. È gratuita.</p>
     <button class="alt" data-act="engines" ${S.keys.higgsfield ? '' : 'disabled'}>Verifica motori</button>
@@ -429,6 +429,35 @@ function vLock(msg) {
   $('#tabs').hidden = true;
   view.innerHTML = `<div class="set lock">${SCENE}<span class="brand">Model Studio</span><form id="lock"><label for="code">Codice di accesso</label><input id="code" type="password" autocomplete="current-password" required><p class="err small" role="alert">${esc(msg || '')}</p><button class="wide go">Entra</button></form></div>`;
 }
+
+/* ---------- invio al negozio Shopify ---------- */
+let P = null, shopT;
+const SHOP_MODES = [['existing', 'Prodotto esistente'], ['new', 'Prodotto nuovo'], ['file', 'Solo tra i file']];
+const shopItems = id => jobsOf('content', id).flatMap(j => j.results.map(p => [j, p]));
+const shopKinds = () => { const v = P.pick.filter(x => /mp4$/.test(x)).length, f = P.pick.length - v; return [f && (f === 1 ? '1 foto' : f + ' foto'), v && (v === 1 ? '1 video' : v + ' video')].filter(Boolean).join(' e '); };
+function shopSheet() {
+  const all = shopItems(P.content), chip = (act, list, val) => `<div class="chips">${list.map(([v, t]) => `<button class="alt" data-act="${act}" data-arg="${v}" aria-pressed="${v === val}">${t}</button>`).join('')}</div>`;
+  open(`<h2>Manda su Shopify</h2>${all.length > 1 ? '<label>Cosa mandare</label>' : ''}<div class="film thumbs">${all.map(([j, p]) => shot('shopPick', j.id + '|' + p, media(p), '', (j.params.shopify || []).some(x => x.path === p) ? 'già mandato' : '', P.pick.includes(j.id + '|' + p))).join('')}</div>
+    <label>Dove</label>${chip('shopMode', SHOP_MODES, P.mode)}
+    ${P.mode === 'existing' ? `<label for="shopq">Cerca il prodotto</label><input id="shopq" type="search" autocomplete="off" placeholder="Nome del prodotto" value="${esc(P.q)}"><div class="list" id="shoplist" style="margin-top:12px">${shopList()}</div>`
+      : P.mode === 'new' ? `<label for="shoptitle">Nome del prodotto</label><input id="shoptitle" maxlength="200" value="${esc(P.title)}"><label>In quale versione del sito</label>${chip('shopVersion', [['', 'Tutte e due'], ['standard', 'Standard'], ['night', 'Night']], P.version)}<p class="small soft">Nasce come bozza: prezzo, taglie e pubblicazione li decidi tu su Shopify.</p>`
+        : '<p class="small soft">Lo ritrovi su Shopify in Contenuti, File: serve per banner, pagine e home.</p>'}
+    <label for="shopalt">Descrizione dell'immagine</label><input id="shopalt" maxlength="400" value="${esc(P.alt)}"><p class="small soft">La leggono Google e chi non vede le immagini.</p>
+    <div class="row" style="margin-top:16px"><button class="go" data-act="shopSend">Vedi il riepilogo</button><button class="alt" data-act="close">Chiudi</button></div>`);
+}
+const SHOP_STATUS = { ACTIVE: 'online', DRAFT: 'bozza', UNLISTED: 'non in elenco' };
+const shopList = () => P.error ? `<p class="err">${esc(P.error)}</p>` : !P.list ? '<p class="soft">Cerco nel negozio…</p>' : P.list.map(p => `<button class="pick" data-act="shopProduct" data-arg="${esc(p.id)}" aria-pressed="${P.product?.id === p.id}">${p.image ? `<img src="${esc(p.image + (p.image.includes('?') ? '&' : '?') + 'width=160')}" alt="">` : ''}<span><b>${esc(p.title)}</b>${SHOP_STATUS[p.status] || ''}, ${p.media} tra foto e video</span></button>`).join('') || '<p class="soft">Nessun prodotto con questo nome.</p>';
+async function shopSearch() {
+  const me = P, q = P.q; P.error = null;
+  try { const r = await api('shopify_products', { q }); if (P !== me || me.q !== q) return; me.list = r.list; } catch (e) { if (P !== me || me.q !== q) return; me.error = e.message; }
+  const b = $('#shoplist'); if (b) b.innerHTML = shopList();
+}
+sheet.addEventListener('input', e => {
+  if (!P) return; const v = e.target.value;
+  if (e.target.id === 'shopq') { P.q = v; clearTimeout(shopT); shopT = setTimeout(shopSearch, 350); }
+  if (e.target.id === 'shoptitle') P.title = v;
+  if (e.target.id === 'shopalt') P.alt = v;
+});
 
 /* ---------- navigazione ---------- */
 let cur = {};
@@ -877,7 +906,41 @@ const A = {
   pickStd(k) { const c = D('content', cur.id), l = c.std || []; c.std = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; save('content', cur.id); route(); },
   async launch() { const id = cur.id, c = D('content', id), std = stdOf(c); if (std.length) return launch(std.map(x => ({ slot: 'std-' + x[0], job: stdJob(c, 'std-' + x[0]) })), 'content', cur.id, std.length === 1 ? 'Genera la foto' : `Genera ${std.length} foto`); if (!(c.final || '').trim()) return toast('Scegli una variante, oppure usa la tua descrizione.'); const video = c.type === 'video'; if (video && !await speak(id)) return;
     return launch([{ slot: 'risultato', job: contentJob(c).job }], 'content', id, video ? 'Genera il video' : 'Genera la foto', video && c.audio ? `<label>La voce che entra nel video</label><audio controls src="${esc(S.urls[c.audio])}"></audio>` : ''); },
-  open(arg) { const [jid, p] = arg.split('|'), j = S.jobs[jid], u = S.urls[p]; open(`${/mp4$/.test(p) ? `<video src="${esc(u)}" controls autoplay playsinline loop></video>` : `<img src="${esc(u)}" alt="">`}<div class="row"><button data-act="download" data-arg="${esc(p)}">Scarica</button>${cur.kind === 'content' ? '' : `<button class="alt" data-act="toContent" data-arg="${j.target_id}">Apri il contenuto</button>`}<button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button></div><p class="small soft" style="margin-top:10px">${esc(nameOf(j.provider === 'openai' ? 'openai' : j.model))}, ${usd(j.cost_usd)}. Se lo pubblichi, segnala che è fatto con l'AI.</p><details><summary>Prompt usato</summary><p class="small" style="white-space:pre-wrap">${esc(j.params.prompt)}</p></details>`); },
+  open(arg) { const [jid, p] = arg.split('|'), j = S.jobs[jid], u = S.urls[p]; open(`${/mp4$/.test(p) ? `<video src="${esc(u)}" controls autoplay playsinline loop></video>` : `<img src="${esc(u)}" alt="">`}<div class="row"><button data-act="download" data-arg="${esc(p)}">Scarica</button>${j.target_kind === 'content' ? `<button class="alt" data-act="shop" data-arg="${esc(arg)}">Manda su Shopify</button>` : ''}${cur.kind === 'content' ? '' : `<button class="alt" data-act="toContent" data-arg="${j.target_id}">Apri il contenuto</button>`}<button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${jid}">Elimina</button></div><p class="small soft" style="margin-top:10px">${esc(nameOf(j.provider === 'openai' ? 'openai' : j.model))}, ${usd(j.cost_usd)}. Se lo pubblichi, segnala che è fatto con l'AI.</p>${(j.params.shopify || []).filter(x => x.path === p).map(x => `<p class="small soft">Mandato su Shopify il ${new Date(x.at).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}: <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a></p>`).join('')}<details><summary>Prompt usato</summary><p class="small" style="white-space:pre-wrap">${esc(j.params.prompt)}</p></details>`); },
+  shop(arg) {
+    if (!S.keys.shopify) return A.shopHow();
+    const j = S.jobs[arg.split('|')[0]], c = D('content', j.target_id), it = (c?.items || []).map(i => D('item', i)?.name).filter(Boolean).join(' e ');
+    P = { content: j.target_id, pick: [arg], mode: 'existing', q: '', list: null, product: null, title: it, alt: it, version: '' };
+    shopSheet(); shopSearch();
+  },
+  shopPick(a) { if (P.pick.includes(a)) { if (P.pick.length === 1) return toast('Serve almeno un contenuto.'); P.pick = P.pick.filter(x => x !== a); } else if (P.pick.length > 7) return toast('Al massimo 8 alla volta.'); else P.pick.push(a); shopSheet(); },
+  shopMode(m) { P.mode = m; shopSheet(); if (m === 'existing' && !P.list) shopSearch(); },
+  shopVersion(v) { P.version = v; shopSheet(); },
+  shopProduct(id) { P.product = P.list.find(p => p.id === id); $('#shoplist').innerHTML = shopList(); },
+  async shopSend() {
+    const me = P, what = shopKinds();
+    if (P.mode === 'existing' && !P.product) return toast('Scegli il prodotto.');
+    if (P.mode === 'new' && !P.title.trim()) return toast('Scrivi il nome del prodotto.');
+    const again = P.pick.some(a => { const [j, p] = a.split('|'); return (S.jobs[j].params.shopify || []).some(x => x.path === p && x.mode === P.mode && (P.mode !== 'existing' || x.id === P.product.id)); });
+    const text = P.mode === 'existing' ? `${what} in fondo alla galleria di "${P.product.title}". ${P.product.status === 'ACTIVE' ? 'Il prodotto è online: si vedrà subito sul sito.' : 'Il prodotto non è visibile sul sito.'}`
+      : P.mode === 'new' ? `Nuovo prodotto in bozza "${P.title.trim()}" con ${what}, ${P.version ? 'versione ' + (P.version === 'night' ? 'Night' : 'Standard') : 'per tutte e due le versioni del sito'}. Sul sito non si vede finché non lo pubblichi tu.` : `${what} tra i file del negozio. Sul sito non cambia niente.`;
+    if (!await ask('Mando su Shopify?', text, 'Manda', again ? '<p class="note">Lo hai già mandato qui: diventerebbe un doppione.</p>' : '')) { P = me; return shopSheet(); }
+    open('<h2>Invio a Shopify</h2><p style="margin-top:8px" role="status">Ci vuole meno di un minuto. Tieni aperta questa pagina.</p>');
+    let r; try { r = await api('shopify_send', { items: me.pick.map(a => { const [job, path] = a.split('|'); return { job, path }; }), mode: me.mode, product: me.product?.id, title: me.title, alt: me.alt, version: me.version }); }
+    catch (e) { if (e.code === 'locked') throw e; P = me; shopSheet(); return toast(e.code === 'offline' ? 'Connessione persa: prima di riprovare guarda su Shopify se è arrivato.' : e.message); }
+    for (const id in r.sent) if (S.jobs[id]) S.jobs[id].params.shopify = r.sent[id];
+    P = null;
+    open(`<h2>${r.failed === r.count ? 'Shopify non ha accettato il file' : 'Mandato su Shopify'}</h2><p style="margin-top:8px">${r.failed ? `${r.failed === 1 ? 'Un file non è stato accettato' : r.failed + ' file non sono stati accettati'}${r.reason ? ': ' + esc(r.reason) : ''}. ` : ''}${r.failed < r.count ? `Lo trovi in "${esc(r.to.title)}".${r.waiting ? ' Shopify lo sta ancora preparando: può volerci qualche minuto.' : ''}` : ''}</p><div class="row"><a class="button go" href="${esc(r.to.url)}" target="_blank" rel="noopener">Apri su Shopify</a><button class="alt" data-act="close">Chiudi</button></div>`);
+  },
+  shopHow() {
+    const l = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+    open(`<h2>Collega Shopify</h2><p style="margin-top:8px">Si fa una volta sola, meglio dal computer. I due codici vanno incollati soltanto in Supabase.</p><div class="list">
+      <div class="note"><b>1. Crea l'app</b><p class="small">Apri il ${l('https://dev.shopify.com/dashboard', 'pannello sviluppatori')} con lo stesso account del negozio e crea un'app di nome <b>Model Studio</b>.</p></div>
+      <div class="note"><b>2. Dai i permessi</b><p class="small">Tra gli ambiti di accesso metti solo questi, poi rilascia la versione:</p><p class="small"><code>read_products,write_products,read_files,write_files</code></p></div>
+      <div class="note"><b>3. Installala</b><p class="small">Installa l'app sul negozio Ginger Club.</p></div>
+      <div class="note"><b>4. Salva i due codici</b><p class="small">Nelle impostazioni dell'app trovi ID client e segreto client. Salvali nei ${l('https://supabase.com/dashboard/project/rjvuhvrjibeutjmfccnz/functions/secrets', 'Secrets di Supabase')} con questi nomi:</p><p class="small"><code>SHOPIFY_CLIENT_ID</code><br><code>SHOPIFY_CLIENT_SECRET</code></p></div>
+      <div class="note"><b>5. Ricarica Model Studio</b><p class="small">In Conti, accanto a Shopify, leggerai "collegato".</p></div></div><button class="alt" data-act="close">Chiudi</button>`);
+  },
   toContent(id) { close(); D('content', id) ? go('#contenuto-' + id) : toast('Il contenuto è stato eliminato.'); },
   async download(p) { const b = await (await fileOf(p)).blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'model-studio-' + p.split('/').pop(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
   failed(id) { open(`<h2>Non riuscita</h2><p style="margin-top:8px">${esc(S.jobs[id].error)}</p><div class="row"><button class="alt" data-act="close">Chiudi</button><button class="text danger" data-act="delJob" data-arg="${id}">Togli</button></div>`); },
